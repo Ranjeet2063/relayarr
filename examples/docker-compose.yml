@@ -1,0 +1,34 @@
+services:
+  relayarr:
+    image: ghcr.io/yodie98/relayarr:latest
+    container_name: relayarr
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 256m
+    restart: unless-stopped
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
+    ports:
+      # Direct LAN IP access (change to "127.0.0.1:8787:8787" if placing behind a local reverse proxy)
+      - "8787:8787"
+    environment:
+      RELAY_BIND: "0.0.0.0"
+      RELAY_PORT: "8787"
+      RELAYARR_STATE_DIR: "/var/lib/relayarr"
+      # Initial admin password (change or switch to OIDC inside the UI)
+      RELAYARR_ADMIN_PASSWORD: "${RELAYARR_ADMIN_PASSWORD:?set an initial admin password}"
+      # Generate a random 32+ char shared caller key for Seerr (openssl rand -hex 24)
+      RELAYARR_SEERR_KEY: "${RELAYARR_SEERR_KEY:?set a 32+ char Seerr caller key}"
+    volumes:
+      # Ensure host directory is owned by uid/gid 10001: chown -R 10001:10001 ./state
+      - ./state:/var/lib/relayarr:rw
+    # Optional: attach to the same Docker network as Radarr/Sonarr/Tautulli so you
+    # can use http://radarr:7878/api/v3, http://sonarr:8989/api/v3, etc.
+    # networks:
+    #   - media
+
+# networks:
+#   media:
+#     external: true

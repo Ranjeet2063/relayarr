@@ -1,0 +1,18 @@
+name: Feature request
+description: Suggest a new rule field, integration, or improvement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to accomplish?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How should Relayarr behave? Note any security implications for Seerr isolation.
+    validations:
+      required: true

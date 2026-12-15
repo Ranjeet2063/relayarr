@@ -1,0 +1,44 @@
+{
+  "version": "example-v1",
+  "curated_source_policy": "approved_snapshot",
+  "source_snapshot_approval": {
+    "approved_by": "example",
+    "approved_at_utc": "2026-01-01T00:00:00+00:00"
+  },
+  "source_snapshot_utc": "2026-01-01T00:00:00+00:00",
+  "max_source_age_days": 3650,
+  "profiles": {
+    "4k": 14,
+    "1080p": 9
+  },
+  "approved_4k_tmdb_ids": [
+    13377,
+    27205,
+    533535
+  ],
+  "held_tmdb_ids": [],
+  "company_ids": [],
+  "uncertain_company_ids": [],
+  "collection_ids": [],
+  "compilation_tmdb_ids": [],
+  "director_ids": [],
+  "actor_ids": [],
+  "maximum_billing_order": 5,
+  "audience": {
+    "imdb": {
+      "minimum_rating": 7.5,
+      "minimum_votes": 50000
+    },
+    "tmdb": {
+      "minimum_rating": 7.5,
+      "minimum_votes": 5000
+    }
+  },
+  "sources": [
+    {
+      "name": "Example snapshot",
+      "complete": true,
+      "entries": []
+    }
+  ]
+}

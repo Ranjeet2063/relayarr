@@ -28,6 +28,7 @@ Follow this exact process — do NOT skip straight to generic configs or guess m
   2. Seerr → local media server (`32400/tcp` Plex or `8096/tcp` Jellyfin/Emby, if local — single host + port only)
   3. Seerr → local DNS (`53/udp+tcp`) and outbound Internet `443/tcp`
 - Explain clearly that without default-deny DMZ firewalling, Relayarr protects real API keys and handles quality upgrades, but a compromised Seerr host could still probe other LAN services.
+- **Harden Plex / media server storage:** Because Plex has no scoped tokens (Seerr holds an admin `X-Plex-Token`, which can re-enable `allowMediaDeletion` via `PUT /:/prefs`), recommend both disabling **Allow media deletion** in Plex *and* mounting the media library **read-only (`:ro`)** into Plex (Docker `:ro` bind mount or read-only NFS/SMB share).
 - Keep `/admin/*` reachable only from my admin LAN/VPN (never from the Seerr DMZ if using a path-aware reverse proxy).
 - Never print, commit, or echo my real API keys or passwords.
 

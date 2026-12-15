@@ -113,6 +113,8 @@ Apply these rules **in order** (specific allows above the final default-deny):
 | **8** | **Relayarr host** | **Radarr / Sonarr / Tautulli** | `7878`, `8989`, `8181` *(private LAN / internal Docker / HTTPS)* | **Allow** | Relayarr swaps in real backend keys only on validated, allowlisted calls. |
 | **9** | **Relayarr host** | `api.themoviedb.org` | `443/tcp` outbound | **Allow** | Read-only movie/series metadata, ratings, credits, and posters. |
 
+> **Don't forget Plex (or Jellyfin/Emby) media permissions:** Plex doesn't offer scoped API keys — Seerr stores your server owner `X-Plex-Token` to scan libraries and sync users. Turning off **"Allow media deletion"** in Plex Settings → Library is good defense-in-depth, **but an admin token can flip it back on via `PUT /:/prefs?allowMediaDeletion=1`**. The real kernel-enforced safeguard is to **mount your media library read-only (`:ro`) into Plex** (Docker `:ro` bind mount or read-only NFS/SMB share) so Plex physically cannot delete files on disk even if its token is abused. *(Plex only needs write access to `/config` and `/transcode`; put DVR recordings on a separate writable mount if used.)*
+
 > **Direct IPs work — HTTPS is the cherry on top:** Relayarr accepts private-LAN IPs (`http://192.168.x.x:8989/api/v3`, `http://10.x.x.x:7878/api/v3`), Docker service names (`http://sonarr:8989/api/v3`), loopback, and `https://` for upstream services — while blocking plaintext `http://` to public internet hosts so real API keys never leak over untrusted networks. Adding HTTPS (via a reverse proxy or the loopback Caddy forwarder in [`examples/docker-compose.hardened.yml`](examples/docker-compose.hardened.yml)) is optional and recommended as an extra layer of hardening.
 
 ---

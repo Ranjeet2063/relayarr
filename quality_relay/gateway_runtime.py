@@ -145,7 +145,13 @@ def load_gateway_runtime(env):
         if not _eff_pw_hash and env.get('RELAYARR_ADMIN_PASSWORD', '').strip():
             from .admin import hash_password
             _eff_pw_hash = hash_password(env['RELAYARR_ADMIN_PASSWORD'].strip())
-        _admin_enabled = bool(_eff_admin_key or _eff_pw_hash or env.get('RELAYARR_ADMIN_KEY_FILE'))
+        _eff_oidc = bool((_adm.get('oidc_issuer') or env.get('RELAYARR_OIDC_ISSUER', '')).strip()
+                         and (_adm.get('oidc_audience') or env.get('RELAYARR_OIDC_AUDIENCE', '')).strip())
+        _has_auth = bool(_eff_admin_key or _eff_pw_hash or _eff_oidc or env.get('RELAYARR_ADMIN_KEY_FILE') or env.get('RELAYARR_FORWARDAUTH_SECRET_FILE'))
+        # Auto-detect first-time boot when RELAYARR_STATE_DIR is set with no
+        # auth credentials yet: boot into the UI first-run password setup screen.
+        _first_run_setup = bool(env.get('RELAYARR_STATE_DIR') and not _has_auth and not env.get('RADARR_URL') and not env.get('SONARR_URL'))
+        _admin_enabled = _has_auth or _first_run_setup
 
         def _ov(svc, field_name):
             value = ((service_settings.data.get('services') or {}).get(svc) or {}).get(field_name)
@@ -196,6 +202,13 @@ def load_gateway_runtime(env):
             _shared_seerr = secret('RELAYARR_SEERR_KEY_FILE').strip()
         elif not _shared_seerr and env.get('RELAYARR_SEERR_KEY', '').strip():
             _shared_seerr = env['RELAYARR_SEERR_KEY'].strip()
+        elif not _shared_seerr and _admin_enabled and env.get('RELAYARR_STATE_DIR') and not env.get('RADARR_CALLER_KEY_FILE') and not env.get('SONARR_CALLER_KEY_FILE'):
+            import secrets as _sec_seerr
+            _shared_seerr = _sec_seerr.token_hex(24)
+            try:
+                service_settings.update({'gateway': {'seerr_key': _shared_seerr}})
+            except Exception:
+                pass
 
         def _svc_caller(svc, env_file):
             try:
@@ -337,6 +350,7 @@ def load_gateway_runtime(env):
             admin_cfg = AdminConfig(
                 admin_key=_eff_admin_key,
                 password_hash=_eff_pw_hash,
+                setup_required=_first_run_setup,
                 session_secret=derive_session_secret(_sess, _epoch),
                 session_secret_base=_sess,
                 session_epoch=_epoch,

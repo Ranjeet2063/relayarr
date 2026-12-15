@@ -4,7 +4,7 @@ Relayarr ships with a built-in React Admin UI at `/admin/ui/` and Admin API at `
 
 ## Enabling the Admin UI
 
-- **Setup Mode (recommended for fresh installs):** Set `RELAYARR_STATE_DIR`, `RELAYARR_ADMIN_PASSWORD` (or `RELAYARR_ADMIN_PASSWORD_HASH`), and `RELAYARR_SEERR_KEY` — see [`examples/docker-compose.yml`](../examples/docker-compose.yml). You can connect Radarr, Sonarr, TMDB, Tautulli, and Seerr directly inside the UI.
+- **Zero-config first run (recommended for fresh installs):** Start with `examples/docker-compose.yml` (named `relayarr_data` volume, zero required password/key env vars). Relayarr auto-detects a fresh boot, auto-generates the Seerr caller key, and presents a browser screen to create your initial admin password.
 - **Hardened file-backed mode:** Provide `RELAYARR_ADMIN_KEY_FILE`, `RELAYARR_ADMIN_SECRET_FILE`, and `RELAYARR_ADMIN_PASSWORD_HASH` — see [`examples/docker-compose.hardened.yml`](../examples/docker-compose.hardened.yml).
 
 ## Features

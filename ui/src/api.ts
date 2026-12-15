@@ -1,5 +1,6 @@
 export interface SessionInfo {
   authenticated: boolean;
+  setup_required?: boolean;
   principal: string | null;
   methods: {
     password: boolean;
@@ -61,6 +62,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   session: () => request<SessionInfo>("/admin/api/auth/session"),
+  setup: (password: string) =>
+    request("/admin/api/auth/setup", { method: "POST", body: JSON.stringify({ password }) }),
   login: (password: string) =>
     request("/admin/api/auth/login", { method: "POST", body: JSON.stringify({ password }) }),
   logout: async () => {

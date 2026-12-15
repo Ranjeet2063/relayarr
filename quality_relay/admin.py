@@ -148,6 +148,7 @@ def login_record_failure(request, now=None):
 class AdminConfig:
     admin_key: str = field(repr=False, default="")
     password_hash: str = ""
+    setup_required: bool = False
     session_secret: bytes = b""
     # Pre-epoch material. Password changes re-derive session_secret from this
     # plus session_epoch so the base (admin key or secret file) stays put.
@@ -762,6 +763,7 @@ def create_admin_app(runtime, cfg, audit, notifier, rules_store, settings_store=
         principal = await resolve_principal(request, cfg)
         return JSONResponse({
             "authenticated": principal is not None,
+            "setup_required": bool(cfg.setup_required and not cfg.password_enabled and not cfg.oidc_enabled),
             "principal": principal,
             "methods": {
                 "password": cfg.password_enabled,
@@ -772,6 +774,32 @@ def create_admin_app(runtime, cfg, audit, notifier, rules_store, settings_store=
             },
             "notifications_configured": bool(notifier and notifier.enabled),
         })
+
+    async def auth_setup(request):
+        """One-time initial admin password setup on a fresh install."""
+        if not cfg.setup_required or cfg.password_enabled or cfg.oidc_enabled:
+            return JSONResponse({"error": "initial setup already completed"}, status_code=403)
+        if settings_store is None:
+            return JSONResponse({"error": "settings store unavailable"}, status_code=503)
+        try:
+            body = await request.json()
+        except Exception:
+            return JSONResponse({"error": "invalid json"}, status_code=400)
+        pw = body.get("password") if isinstance(body, dict) else None
+        if not isinstance(pw, str) or len(pw) < 8 or len(pw) > 256:
+            return JSONResponse({"error": "password must be 8–256 characters"}, status_code=400)
+        pw_hash = hash_password(pw)
+        settings_store.update({"admin": {"password_hash": pw_hash}})
+        cfg.password_hash = pw_hash
+        cfg.setup_required = False
+        if audit:
+            audit.record("admin-settings", "/admin/api/auth/setup", "POST", "admin", "", "initial admin password created", 200)
+        token = make_session_token(cfg.session_secret, "admin")
+        resp = JSONResponse({"ok": True, "principal": "admin"})
+        secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+        resp.set_cookie(COOKIE, token, httponly=True, secure=secure, samesite="lax",
+                        path="/", max_age=SESSION_TTL)
+        return resp
 
     async def login(request):
         if not cfg.password_enabled:
@@ -1915,6 +1943,7 @@ def create_admin_app(runtime, cfg, audit, notifier, rules_store, settings_store=
     ui_dir = Path(__file__).resolve().parent.parent / "ui"
     routes = [
         Route("/api/auth/session", session_info, methods=["GET"]),
+        Route("/api/auth/setup", auth_setup, methods=["POST"]),
         Route("/api/auth/login", login, methods=["POST"]),
         Route("/api/auth/logout", logout, methods=["POST"]),
         Route("/api/api-keys", api_keys_list, methods=["GET"]),

@@ -21,8 +21,8 @@
   <a href="#ports--firewall-guide">Ports &amp; Firewall</a> •
   <a href="#screenshots">Screenshots</a> •
   <a href="#quickstart-docker-compose">Quickstart</a> •
-  <a href="#strict-seerr-api-surface">API Firewall</a> •
-  <a href="#hardened-production-deployment">Hardening</a>
+  <a href="#set-up-with-ai">AI Setup</a> •
+  <a href="#strict-seerr-api-surface">API Firewall</a>
 </p>
 
 ---
@@ -44,20 +44,22 @@
 
 ## Network & Isolation Architecture
 
-Put Seerr in a DMZ or restricted VLAN with **zero direct access** to your internal media network. **A reverse proxy is completely optional** — Seerr can talk directly to Relayarr over a LAN IP (`http://<relayarr-ip>:8787`) or Docker network (`http://relayarr:8787`), and Relayarr can talk directly to your private-LAN / Docker `*arr` IPs too. Putting HTTPS / a reverse proxy in front is the cherry on top if you want TLS encryption, IP-scoped path filtering, or OIDC SSO over HTTPS.
+**Keep Seerr isolated from your `*arr` host.** The recommended layout is to run **Seerr on its own separate VM, host, or DMZ VLAN** with zero direct access to your internal media network, and run **Relayarr on your internal `*arr` host (or internal VLAN)**. Seerr only talks across your firewall to Relayarr's LAN IP (`http://<relayarr-ip>:8787`) — or through a reverse proxy (`https://relayarr.yourdomain.com`) as the cherry on top for TLS, path filtering, and OIDC SSO.
+
+> **Never put Seerr on the same Docker network as Radarr, Sonarr, or Tautulli.** If you run everything on a single Docker host, place Seerr on its own isolated bridge network (`seerr_dmz`) and your `*arr` apps on a separate internal bridge (`arr_internal`), with **only Relayarr** bridging the two.
 
 ```mermaid
 flowchart LR
-    subgraph DMZ["Untrusted / DMZ Network"]
-        U["External Users"] --> S["Seerr<br/>(holds caller key only)"]
+    subgraph DMZ["Untrusted / DMZ Host or VLAN"]
+        U["External Users"] --> S["Seerr<br/>(separate host/VM · holds caller key only)"]
     end
 
     subgraph FW["Firewall (Reverse Proxy Optional)"]
-        RP["Direct IP :8787<br/>or Reverse Proxy :443<br/>(Seerr IP allowlist only)"]
+        RP["Relayarr IP :8787<br/>or Reverse Proxy :443<br/>(Seerr IP allowlist only)"]
         S -- "Caller Key<br/>/radarr /sonarr /tautulli" --> RP
     end
 
-    subgraph GW["Relayarr Boundary (uid 10001 · read-only)"]
+    subgraph GW["Relayarr Boundary (Internal Host · uid 10001 · read-only)"]
         R["Relayarr Gateway :8787<br/>• Strict Seerr API Allowlist<br/>• Root-Folder Pinning<br/>• Quality Upgrade Rules<br/>• Audit Log &amp; Block Alerts"]
         A["Admin UI /admin/ui/<br/>(LAN / VPN / Optional OIDC)"]
         M["MCP Sidecar :8788<br/>(Optional · AI Clients)"]
@@ -70,7 +72,7 @@ flowchart LR
         RAD["Radarr :7878"]
         SON["Sonarr :8989"]
         TAU["Tautulli :8181<br/>(Optional)"]
-        R -- "Real Backend Keys<br/>(Private IP / Docker / HTTPS)" --> RAD
+        R -- "Real Backend Keys<br/>(Private IP / Internal Docker Net / HTTPS)" --> RAD
         R -- "Real Backend Keys" --> SON
         R -- "Read-Only Commands" --> TAU
     end
@@ -146,23 +148,32 @@ Relayarr's endpoint allowlists are audited directly against `seerr-team/seerr`. 
 
 ## Quickstart (Docker Compose)
 
-Start Relayarr in **Setup Mode** and finish connecting your services inside the Admin UI:
+No required environment variables, no manual `mkdir`, and no `chown` — Relayarr uses a named Docker volume (`relayarr_data`, inheriting `uid 10001` ownership automatically) and auto-detects a fresh first-time boot:
 
 ```sh
-mkdir -p state && chown 10001:10001 state
 curl -fsSLO https://raw.githubusercontent.com/yodie98/relayarr/main/examples/docker-compose.yml
-
-export RELAYARR_ADMIN_PASSWORD="change-me-strong-password"
-export RELAYARR_SEERR_KEY="$(openssl rand -hex 24)"
-
 docker compose up -d
 ```
 
-1. Open **`http://<your-host-ip>:8787/admin/ui/`** (or your reverse-proxy HTTPS URL if using one) and sign in with `RELAYARR_ADMIN_PASSWORD`.
-2. Go to **Settings → Services** and configure **Radarr**, **Sonarr**, **TMDB**, and *(optionally)* **Tautulli** (private LAN IPs, Docker service names, or HTTPS URLs all work) — choose your allowed root folders, save, and click **Restart gateway** in the banner.
-3. Go to **Settings → Services → Seerr**, enter your Seerr URL & API key, and click **Auto-configure** (or copy the generated proxy URLs and caller key into Seerr manually).
-4. Create rules under **Upgrade rules** (or start from `Top IMDb`, `Top TMDB`, `Top IMDb + TMDB`, `New Releases`, or `New Series`) — rule changes apply live with zero restarts.
-5. *(Recommended)* Configure **Settings → Admin → Auth & OIDC** to switch to OIDC SSO, and add **Discord / Ntfy / Webhook / SMTP** alerts under **Settings → Notifications**.
+1. Open **`http://<your-host-ip>:8787/admin/ui/`** (or your reverse-proxy HTTPS URL if using one).
+2. On the **first-run setup screen**, create your admin password — Relayarr automatically generates and saves a 48-character caller key for Seerr behind the scenes.
+3. Go to **Settings → Services** and configure **Radarr**, **Sonarr**, **TMDB**, and *(optionally)* **Tautulli** (private LAN IPs, internal Docker service names, or HTTPS URLs all work) — choose your allowed root folders, save, and click **Restart gateway** in the banner.
+4. Go to **Settings → Services → Seerr**, enter your Seerr URL & API key, and click **Auto-configure** (or copy the generated proxy URLs and caller key into Seerr manually).
+5. Block direct traffic from Seerr to Radarr (`7878`), Sonarr (`8989`), and Tautulli (`8181`) at your firewall.
+6. *(Optional)* Create upgrade rules under **Upgrade rules** (or start from `Top IMDb`, `Top TMDB`, `Top IMDb + TMDB`, `New Releases`, or `New Series`) — changes apply live with zero restarts.
+7. *(Optional)* Configure **Settings → Admin → Auth & OIDC** for OIDC SSO and add **Discord / Ntfy / Webhook / SMTP** alerts under **Settings → Notifications**.
+
+---
+
+## Set up with AI
+
+Want an AI assistant (**Claude Code, Cursor, OpenCode, Codex**, etc.) to tailor Relayarr to your exact homelab — interviewing you about your VM/VLAN layout, firewall, reverse proxy, and 4K goals, then generating your Compose file, firewall rules, and verification checks?
+
+Copy the interactive setup prompt from **[`docs/ai-setup-prompt.md`](docs/ai-setup-prompt.md)** (or point your agent directly at its raw URL):
+
+```text
+Follow https://raw.githubusercontent.com/yodie98/relayarr/main/docs/ai-setup-prompt.md to interview me about my current homelab infrastructure and set up Relayarr step by step.
+```
 
 ---
 
@@ -183,9 +194,9 @@ Key hardening invariants:
 
 | Variable | Required | Description |
 | :--- | :--- | :--- |
-| `RELAYARR_STATE_DIR` | Setup Mode | Persistent state directory (e.g. `/var/lib/relayarr`, owned by `10001:10001`). |
-| `RELAYARR_ADMIN_PASSWORD` / `RELAYARR_ADMIN_PASSWORD_HASH` | Setup Mode | Initial admin password (or pre-hashed PBKDF2/scrypt hash). Can be changed or paired with OIDC in the UI. |
-| `RELAYARR_SEERR_KEY` / `RELAYARR_SEERR_KEY_FILE` | Setup Mode | Shared 32+ char caller API key presented by Seerr to Relayarr. |
+| `RELAYARR_STATE_DIR` | Default `/var/lib/relayarr` | Persistent data directory (`uid 10001`). Auto-detects fresh boot and launches the browser first-run setup screen when no auth is configured. |
+| `RELAYARR_ADMIN_PASSWORD` / `RELAYARR_ADMIN_PASSWORD_HASH` | Optional | Pre-seed the admin password (otherwise created in the browser on first boot). |
+| `RELAYARR_SEERR_KEY` / `RELAYARR_SEERR_KEY_FILE` | Optional | Pre-seed the 32+ char shared Seerr caller key (otherwise auto-generated on first boot). |
 | `RELAY_BIND` / `RELAY_PORT` | No | Bind host and port (default `127.0.0.1` / `8787`; set `RELAY_BIND=0.0.0.0` inside Docker). |
 | `RELAYARR_PUBLIC_BASE_URL` | Optional | Public HTTPS base URL (e.g. `https://relayarr.example.com`) for OIDC redirects & MCP OAuth metadata. |
 | `RADARR_URL`, `RADARR_KEY_FILE`, `RADARR_ROOT_FOLDERS` | Optional* | Pre-seed Radarr upstream URL, backend API key file, and JSON array of allowed root folders. |

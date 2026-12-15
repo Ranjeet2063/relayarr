@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.1.1
+
+- **Zero-config first-run setup:** Relayarr now auto-detects a fresh install, automatically generates and persists the Seerr caller key, and prompts you to create your admin password right in the browser (`POST /admin/api/auth/setup`, permanently locked once completed) — zero required password or key env vars.
+- **Named Docker volume quickstart:** [`examples/docker-compose.yml`](examples/docker-compose.yml) now uses a named `relayarr_data` volume that automatically inherits `uid 10001` ownership from the image (no `mkdir` or `chown` step needed).
+- **Clearer DMZ isolation guidance:** Clarified in `README.md` and Compose examples that Seerr should live on its own separate host/VM/DMZ VLAN (never on the `*arr` Docker network).
+- **AI-guided setup prompt:** Added [`docs/ai-setup-prompt.md`](docs/ai-setup-prompt.md) so AI assistants (Claude Code, Cursor, OpenCode, Codex) can interview you about your existing homelab and generate tailored Compose, firewall, and verification steps.
+
 ## v0.1.0 — Initial Public Release
 
 ### Highlights

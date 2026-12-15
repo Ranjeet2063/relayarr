@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "relayarr"
-version = "0.1.0"
+version = "0.1.1"
 description = "Selective quality-upgrade and API security gateway between Seerr and Radarr/Sonarr/Tautulli"
 readme = "README.md"
 license = {text = "MIT"}

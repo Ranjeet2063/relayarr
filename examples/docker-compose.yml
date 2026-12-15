@@ -1,3 +1,13 @@
+# Zero-config Relayarr quickstart:
+#   docker compose up -d
+# Then open http://<your-host-ip>:8787/admin/ui/ to create your admin password
+# and connect Radarr, Sonarr, TMDB, Tautulli (optional), and Seerr.
+#
+# Network isolation note:
+#   Run Relayarr on your internal *arr host (NOT on your Seerr DMZ host).
+#   Never attach Seerr to your *arr Docker network — allow Seerr to reach ONLY
+#   Relayarr (:8787 or :443 via reverse proxy) across your firewall.
+
 services:
   relayarr:
     image: ghcr.io/yodie98/relayarr:latest
@@ -11,24 +21,23 @@ services:
     restart: unless-stopped
     tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
     ports:
-      # Direct LAN IP access (change to "127.0.0.1:8787:8787" if placing behind a local reverse proxy)
+      # Direct LAN IP access (change to "127.0.0.1:8787:8787" if behind a reverse proxy on this host)
       - "8787:8787"
     environment:
       RELAY_BIND: "0.0.0.0"
       RELAY_PORT: "8787"
       RELAYARR_STATE_DIR: "/var/lib/relayarr"
-      # Initial admin password (change or switch to OIDC inside the UI)
-      RELAYARR_ADMIN_PASSWORD: "${RELAYARR_ADMIN_PASSWORD:?set an initial admin password}"
-      # Generate a random 32+ char shared caller key for Seerr (openssl rand -hex 24)
-      RELAYARR_SEERR_KEY: "${RELAYARR_SEERR_KEY:?set a 32+ char Seerr caller key}"
     volumes:
-      # Ensure host directory is owned by uid/gid 10001: chown -R 10001:10001 ./state
-      - ./state:/var/lib/relayarr:rw
-    # Optional: attach to the same Docker network as Radarr/Sonarr/Tautulli so you
-    # can use http://radarr:7878/api/v3, http://sonarr:8989/api/v3, etc.
+      # Named volume automatically inherits uid/gid 10001 ownership from the image (no mkdir/chown needed)
+      - relayarr_data:/var/lib/relayarr:rw
+    # Optional: attach Relayarr (NEVER Seerr) to your internal *arr Docker network
+    # so Relayarr can reach http://radarr:7878/api/v3 and http://sonarr:8989/api/v3 directly.
     # networks:
-    #   - media
+    #   - arr_internal
+
+volumes:
+  relayarr_data:
 
 # networks:
-#   media:
+#   arr_internal:
 #     external: true

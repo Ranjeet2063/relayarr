@@ -265,7 +265,7 @@ async def test_setup_mode_boots_with_only_state_dir_and_admin_password(tmp_path)
         st = await client.get('/admin/api/status')
         assert st.status_code == 200
         body = st.json()
-        assert body['version'] == '0.1.0'
+        assert body['version'] == '0.1.1'
         assert body['configured_services'] == {'radarr': False, 'sonarr': False, 'tautulli': False, 'tmdb': False}
         chk = await client.get('/admin/api/setup-check')
         assert chk.status_code == 200
@@ -314,3 +314,32 @@ async def test_setup_mode_incremental_save_and_stable_session_secret(tmp_path):
     cfg3 = load_gateway_runtime(env)
     assert cfg3.radarr is not None and cfg3.radarr.upstream_url == 'http://192.168.1.50:7878/api/v3'
     assert cfg3.sonarr is not None and cfg3.sonarr.upstream_url == 'http://sonarr:8989/api/v3'
+
+
+async def test_zero_env_first_run_auto_setup(tmp_path):
+    """First-time boot with only RELAYARR_STATE_DIR auto-detects setup and generates Seerr key."""
+    import httpx
+    from quality_relay.gateway_runtime import create_gateway_app, load_gateway_runtime
+
+    env = {'RELAYARR_STATE_DIR': str(tmp_path / 'data')}
+    cfg = load_gateway_runtime(env)
+    assert cfg.admin is not None and cfg.admin.setup_required is True
+    assert len(cfg.seerr_key) >= 32  # auto-generated and persisted
+    app = create_gateway_app(cfg)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://gw') as client:
+        sess = (await client.get('/admin/api/auth/session')).json()
+        assert sess['authenticated'] is False and sess['setup_required'] is True
+        # Still fail-closed before password is set
+        assert (await client.get('/admin/api/status')).status_code == 401
+        # Short password rejected
+        assert (await client.post('/admin/api/auth/setup', json={'password': 'short'})).status_code == 400
+        # Valid password completes one-time setup and logs admin in immediately
+        r = await client.post('/admin/api/auth/setup', json={'password': 'my-first-run-password'})
+        assert r.status_code == 200 and r.json()['ok'] is True
+        assert (await client.get('/admin/api/status')).status_code == 200
+        # Second attempt permanently blocked
+        assert (await client.post('/admin/api/auth/setup', json={'password': 'another-password'})).status_code == 403
+    # Rebooting reads the saved password hash and auto-generated seerr_key (setup_required is now False)
+    cfg2 = load_gateway_runtime(env)
+    assert cfg2.admin.setup_required is False and cfg2.admin.password_enabled is True
+    assert cfg2.seerr_key == cfg.seerr_key

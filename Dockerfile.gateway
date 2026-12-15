@@ -13,7 +13,7 @@ RUN set -eux; \
       apt-get update && apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross && rm -rf /var/lib/apt/lists/*; \
       rustup target add aarch64-unknown-linux-gnu; \
     fi
-COPY rust/Cargo.toml rust/Cargo.lock ./
+COPY Cargo.toml Cargo.lock ./
 RUN mkdir src && echo "fn main() {}" > src/main.rs
 RUN set -eux; \
     if [ "$TARGETARCH" = "arm64" ]; then \
@@ -24,7 +24,7 @@ RUN set -eux; \
     else \
       cargo build --release; \
     fi && rm -rf src
-COPY rust/src ./src
+COPY src ./src
 RUN set -eux; \
     rm -f target/release/relayarr target/release/deps/relayarr* \
           target/aarch64-unknown-linux-gnu/release/relayarr target/aarch64-unknown-linux-gnu/release/deps/relayarr*; \

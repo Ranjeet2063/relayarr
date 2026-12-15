@@ -2,7 +2,7 @@
 # Instant local UI dev with Vite HMR + isolated local dev backend.
 #
 # By default proxies /admin/api to http://127.0.0.1:8789 (run via
-# `dev/run_dev_backend.py`), so saves, rule edits, and restarts stay 100%
+# `cargo run -- dev`), so saves, rule edits, and restarts stay 100%
 # isolated from production. Override VITE_DEV_PROXY_TARGET explicitly if needed.
 #
 #   ./dev/local-vite.sh        # http://localhost:5173/admin/ui/

@@ -5,6 +5,7 @@ mod admin;
 mod api_keys;
 mod audit;
 mod auth;
+mod dev_mode;
 mod journal;
 mod mcp;
 mod metadata;
@@ -146,11 +147,21 @@ async fn main() -> ExitCode {
         };
     }
 
+    if args.first().map(String::as_str) == Some("dev") {
+        return match dev_mode::run_dev(&args[1..]).await {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::from(2)
+            }
+        };
+    }
+
     let check_only = match args.as_slice() {
         [] => false,
         [flag] if flag == "--check" => true,
         _ => {
-            eprintln!("Usage: relayarr [--check | --healthcheck | --tcp-check <addr> | --version | mcp]");
+            eprintln!("Usage: relayarr [--check | --healthcheck | --tcp-check <addr> | --version | mcp | dev [--reset]]");
             return ExitCode::from(2);
         }
     };

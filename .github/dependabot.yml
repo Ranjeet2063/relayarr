@@ -1,14 +1,10 @@
 version: 2
 updates:
-  - package-ecosystem: pip
+  - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 20
-    ignore:
-      # MCP 2 renames FastMCP and moves transport settings off the constructor.
-      - dependency-name: mcp
-        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /ui
     schedule:
@@ -24,9 +20,6 @@ updates:
       interval: weekly
     open-pull-requests-limit: 10
     ignore:
-      # Production image and CI stay on Python 3.14.
-      - dependency-name: python
-        update-types: ["version-update:semver-major"]
       # UI image build stays on Node 22, matching CI.
       - dependency-name: node
         update-types: ["version-update:semver-major"]

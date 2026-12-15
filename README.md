@@ -236,7 +236,7 @@ Create a scoped API key under **Settings → Admin → API** or click **MCP Serv
 
 ```sh
 # Backend test suite (fully network-isolated)
-cd rust && cargo test
+cargo test
 
 # Frontend production build
 cd ui && npm ci && npm run build

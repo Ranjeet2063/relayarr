@@ -38,7 +38,7 @@ pub fn sha256_hex(value: &str) -> String {
     hex::encode(h.finalize())
 }
 
-/// 16-char SHA-256 fingerprint matching Python `audit.fingerprint` / `settings_store._fp`.
+/// 16-char SHA-256 fingerprint for safe logging and secret identification.
 pub fn fingerprint(value: &str) -> String {
     let trimmed = value.trim();
     if trimmed.is_empty() {
@@ -49,7 +49,6 @@ pub fn fingerprint(value: &str) -> String {
 }
 
 /// True for loopback, RFC1918/private/ULA IPs, and single-label Docker service names.
-/// Matches Python `settings_store.is_local_http_host`.
 pub fn is_local_http_host(hostname: &str) -> bool {
     if hostname.is_empty() {
         return false;
@@ -69,9 +68,6 @@ pub fn is_local_http_host(hostname: &str) -> bool {
                     || v4.is_private()
                     || v4.is_link_local()
                     || v4.is_unspecified()
-                    // Python ipaddress.IPv4Address.is_private also includes 100.64.0.0/10?
-                    // Wait: Python 3.11+ is_private includes 10/8, 172.16/12, 192.168/16, 127/8,
-                    // 169.254/16, 0/8, 100.64/10 (in 3.11.2+ is_global is False, is_private True for CGNAT in some versions).
                     // Standard RFC1918 + loopback + link-local covers all local/LAN hosts cleanly.
             }
             IpAddr::V6(v6) => {
@@ -88,7 +84,7 @@ pub fn is_local_http_host(hostname: &str) -> bool {
     !clean.contains('.')
 }
 
-/// Canonical POSIX absolute path check matching Python `PurePosixPath(p)`.
+/// Canonical POSIX absolute path check (no trailing slash, no `.` or `..` segments).
 pub fn is_valid_canonical_posix_root(p: &str) -> bool {
     if p.is_empty() || !p.starts_with('/') || p == "/" || p.contains('\\') || p.contains('\0') {
         return false;
@@ -345,7 +341,7 @@ impl<'de> Visitor<'de> for StrictValueVisitor {
     }
 }
 
-/// Canonical JSON serialization with sorted keys for equality checks (matches Python `json.dumps(v, sort_keys=True)`).
+/// Canonical JSON serialization with sorted keys for deterministic equality checks.
 pub fn canonical_json(v: &Value) -> String {
     fn sort_value(v: &Value) -> Value {
         match v {

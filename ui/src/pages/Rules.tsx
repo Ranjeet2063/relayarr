@@ -51,7 +51,7 @@ const SONARR_FIELDS: Record<string, Kind> = {
   genre: "list_str", network: "str", seasons_count: "int", monitored_seasons_count: "int",
   requested_profile_id: "int",
 };
-// Exact per-field operators mirroring quality_relay/rules.py SCHEMAS so the UI
+// Exact per-field operators mirroring src/rules.rs schema_field() so the UI
 // never offers an operator the backend rejects with HTTP 400.
 const NUM_CMP = ["eq", "ne", "gt", "gte", "lt", "lte"];
 const ID_OPS = ["eq", "ne", "in_list"];

@@ -5,11 +5,6 @@ secrets/
 state/
 *.pem
 *.key
-.venv/
-__pycache__/
-.pytest_cache/
-*.egg-info/
-*.pyc
 .state/
 *.db
 *.db-*
@@ -18,4 +13,4 @@ evidence/
 !evidence/README.md
 ui/node_modules/
 ui/dist/
-rust/target/
+target/

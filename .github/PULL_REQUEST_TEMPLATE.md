@@ -9,5 +9,6 @@
 
 ## Verification
 
-- [ ] `python -m pytest -q` passes
+- [ ] `cargo clippy --all-targets -- -D warnings` passes
+- [ ] `cargo test` passes
 - [ ] `cd ui && npm run build` passes

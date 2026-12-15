@@ -1,4 +1,4 @@
-//! Comprehensive unit & HTTP integration tests verifying 100% parity with Python Relayarr.
+//! Comprehensive unit and HTTP integration tests for Relayarr.
 
 use std::collections::HashMap;
 use std::fs;
@@ -33,7 +33,7 @@ use crate::util::{
 };
 
 fn repo_policy_path() -> PathBuf {
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../config/policy.json");
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("config/policy.json");
     fs::canonicalize(p).expect("config/policy.json must exist")
 }
 

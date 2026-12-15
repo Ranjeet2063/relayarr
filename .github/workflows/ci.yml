@@ -17,12 +17,8 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust -> target
-      - working-directory: rust
-        run: cargo clippy --all-targets -- -D warnings
-      - working-directory: rust
-        run: cargo test
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
 
   build-ui:
     runs-on: ubuntu-latest

@@ -18,3 +18,4 @@ evidence/
 !evidence/README.md
 ui/node_modules/
 ui/dist/
+rust/target/

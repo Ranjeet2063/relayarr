@@ -1291,21 +1291,35 @@ export function RulesPage({ initialService = "radarr", initialPreviewId, onServi
   onServiceChange?: (svc: "radarr" | "sonarr") => void;
 } = {}) {
   const [svc, setSvc] = useState<"radarr" | "sonarr">(initialService);
-  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [counts, setCounts] = useState<{ radarr?: number; sonarr?: number }>({});
   useEffect(() => { setSvc(initialService); }, [initialService]);
-  const report = (service: string) => (n: number) => setCounts((c) => (c[service] === n ? c : { ...c, [service]: n }));
+  useEffect(() => {
+    api.rules().then((res) => {
+      const all = Array.isArray(res?.rules) ? res.rules : [];
+      setCounts({
+        radarr: all.filter((r: any) => r.service === "radarr").length,
+        sonarr: all.filter((r: any) => r.service === "sonarr").length,
+      });
+    }).catch(() => {});
+  }, []);
+  const report = (service: "radarr" | "sonarr") => (n: number) =>
+    setCounts((c) => (c[service] === n ? c : { ...c, [service]: n }));
   return (
     <Tabs value={svc} onValueChange={(v) => { const next = v === "sonarr" ? "sonarr" : "radarr"; setSvc(next); onServiceChange?.(next); }}>
-      <TabsList>
-        <TabsTrigger value="radarr" className="gap-2">
-          <img src="/admin/ui/icons/radarr.ico" alt="" className="size-3.5 rounded-[3px]" />
-          Radarr movies
-          {counts.radarr !== undefined && <Badge variant="secondary">{counts.radarr}</Badge>}
+      <TabsList className="h-9! w-fit p-1">
+        <TabsTrigger value="radarr" className="flex-none gap-2 px-3">
+          <img src="/admin/ui/icons/radarr.ico" alt="" className="size-3.5 shrink-0 rounded-[3px]" />
+          <span>Radarr movies</span>
+          <Badge variant="secondary" className="h-4 min-w-5 justify-center px-1.5 text-[11px] tabular-nums">
+            {counts.radarr ?? 0}
+          </Badge>
         </TabsTrigger>
-        <TabsTrigger value="sonarr" className="gap-2">
-          <img src="/admin/ui/icons/sonarr.ico" alt="" className="size-3.5 rounded-[3px]" />
-          Sonarr series
-          {counts.sonarr !== undefined && <Badge variant="secondary">{counts.sonarr}</Badge>}
+        <TabsTrigger value="sonarr" className="flex-none gap-2 px-3">
+          <img src="/admin/ui/icons/sonarr.ico" alt="" className="size-3.5 shrink-0 rounded-[3px]" />
+          <span>Sonarr series</span>
+          <Badge variant="secondary" className="h-4 min-w-5 justify-center px-1.5 text-[11px] tabular-nums">
+            {counts.sonarr ?? 0}
+          </Badge>
         </TabsTrigger>
       </TabsList>
       <TabsContent value="radarr" className="mt-4"><RulesPanel service="radarr" initialPreviewId={svc === "radarr" ? initialPreviewId : undefined} onCountChange={report("radarr")} /></TabsContent>

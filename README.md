@@ -11,7 +11,7 @@
   <a href="https://github.com/yodie98/relayarr/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/yodie98/relayarr/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
   <a href="https://github.com/yodie98/relayarr/pkgs/container/relayarr"><img src="https://img.shields.io/badge/GHCR-ghcr.io%2Fyodie98%2Frelayarr-2563eb?style=flat-square&logo=docker&logoColor=white" alt="GHCR Image" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/yodie98/relayarr?style=flat-square&color=22c55e" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/Python-3.14-3776ab?style=flat-square&logo=python&logoColor=white" alt="Python 3.14" />
+  <img src="https://img.shields.io/badge/Rust-2024-DEA584?style=flat-square&logo=rust&logoColor=black" alt="Rust" />
   <img src="https://img.shields.io/badge/UI-React%20%2B%20TypeScript-61dafb?style=flat-square&logo=react&logoColor=black" alt="React + TypeScript" />
 </p>
 
@@ -226,7 +226,7 @@ Key hardening invariants:
 
 ## MCP Server (AI Assistants)
 
-Relayarr ships with a built-in Model Context Protocol server (`quality_relay.mcp_server`) supporting both **local stdio** and **Streamable HTTP** (`Bearer` scoped API key or OAuth). Manage upgrade rules, inspect blocked requests, run dry-run rule previews, and audit settings directly from Claude, Cursor, or any MCP-compatible client.
+Relayarr ships with a built-in Model Context Protocol server (`relayarr mcp`) supporting both **local stdio** and **Streamable HTTP** (`Bearer` scoped API key or OAuth). Manage upgrade rules, inspect blocked requests, run dry-run rule previews, and audit settings directly from Claude, Cursor, or any MCP-compatible client.
 
 Create a scoped API key under **Settings → Admin → API** or click **MCP Server** from the user menu. Full setup instructions live in [`docs/mcp.md`](docs/mcp.md).
 
@@ -236,7 +236,7 @@ Create a scoped API key under **Settings → Admin → API** or click **MCP Serv
 
 ```sh
 # Backend test suite (fully network-isolated)
-python -m pytest -q
+cd rust && cargo test
 
 # Frontend production build
 cd ui && npm ci && npm run build

@@ -68,7 +68,7 @@ services:
       #   Radarr:   http://127.0.0.1:17878/api/v3
       #   Sonarr:   http://127.0.0.1:18989/api/v3
       #   Tautulli: http://127.0.0.1:18181/api/v2
-      # Generate password hash: python3 -c "from quality_relay.admin import hash_password; print(hash_password('...'))"
+      # Generate password hash: printf 'your-password' | docker run --rm -i ghcr.io/yodie98/relayarr:latest --hash-password
       RELAYARR_ADMIN_PASSWORD_HASH: "${RELAYARR_ADMIN_PASSWORD_HASH:-}"
       RELAYARR_PUBLIC_BASE_URL: "${RELAYARR_PUBLIC_BASE_URL:-}"
       # Optional: set to true only if behind a trusted reverse proxy (for X-Forwarded-For login rate limiting)
@@ -81,7 +81,7 @@ services:
     image: ghcr.io/yodie98/relayarr:latest
     container_name: relayarr-mcp
     profiles: ["mcp"]
-    entrypoint: ["python", "-m", "quality_relay.mcp_server"]
+    entrypoint: ["/usr/local/bin/relayarr", "mcp"]
     user: "10001:10001"
     read_only: true
     cap_drop: [ALL]
@@ -103,8 +103,8 @@ services:
     volumes:
       - ./secrets:/run/secrets:ro
     healthcheck:
-      test: ["CMD", "python", "-c", "import socket; s=socket.create_connection(('127.0.0.1',8788),2); s.close()"]
+      test: ["CMD", "/usr/local/bin/relayarr", "--tcp-check", "127.0.0.1:8788"]
       interval: 30s
       timeout: 3s
-      start_period: 10s
+      start_period: 5s
       retries: 3

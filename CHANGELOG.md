@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.0 — Rust Backend Rewrite
+
+- **Full drop-in Rust rewrite (`relayarr` binary):** Rewrote the entire gateway, Radarr/Sonarr/Tautulli security adapters, visual rules engine, SQLite audit & deduplication journals, scrypt/session/OIDC auth, notifications (SMTP/Discord/Ntfy/Webhook), Seerr auto-configuration, Admin API, SPA static server, and 26-tool MCP server (`stdio` + Streamable HTTP) in memory-safe Rust (`axum`, `tokio`, `reqwest`/`rustls`, bundled `rusqlite`, `arc-swap`).
+- **Zero migration required:** 100% compatible with existing `v0.1.x` `settings.json`, `rules.json`, `api-keys.json`, `audit.db`, `radarr.db`, `sonarr.db`, `config/policy.json`, environment variables, secret files, and `scrypt` password hashes.
+- **Distroless container & ~10× smaller footprint:** Switched `Dockerfile.gateway` to `gcr.io/distroless/cc-debian12:nonroot` (no shell, no Python, no curl inside the container) with a single `~7.7 MB` binary running at `~8 MiB` RSS and built-in `--check`, `--healthcheck`, `--tcp-check`, `--hash-password`, and `mcp` subcommands.
+- **Lock-free live hot-reload:** Saving settings atomically swaps the live runtime via `ArcSwap` with zero request interruption.
+
 ## v0.1.5
 
 - **New adaptive transparent padlock logo & banner:** Replaced the Relayarr icon across the UI, browser favicons (`prefers-color-scheme`), and README hero banner with the new minimalist padlock logo in clean transparent-background light (`relayarr-icon-light.png`) and dark (`relayarr-icon-dark.png`) variants.

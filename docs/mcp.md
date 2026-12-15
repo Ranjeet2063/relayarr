@@ -39,7 +39,7 @@ request. This is a static bearer token (a Relayarr API key), not an
 OAuth flow — in OpenCode set `"oauth": false` and that header with the
 key from my RELAYARR_ADMIN_KEY environment variable; in generic
 mcpServers configs use the same header; for local stdio run
-`python -m quality_relay.mcp_server` with RELAYARR_ADMIN_BASE_URL and
+`relayarr mcp` (or `docker run --rm -i ghcr.io/yodie98/relayarr:latest mcp`) with RELAYARR_ADMIN_BASE_URL and
 RELAYARR_ADMIN_KEY set.
 
 Add it to your MCP configuration in whatever format your client uses,
@@ -80,16 +80,14 @@ OAuth flow, so `oauth: false` + the header is the right shape. Keep
 
 ### Stdio (local clients — Claude Desktop, Cursor, CLI agents)
 
-Run it next to your MCP client. It needs Python 3.12+ with the package
-installed (`pip install .` from a checkout) or the published container
-image:
+Run it next to your MCP client using the compiled `relayarr` binary or the published container image:
 
 ```json
 {
   "mcpServers": {
     "relayarr": {
-      "command": "python",
-      "args": ["-m", "quality_relay.mcp_server"],
+      "command": "docker",
+      "args": ["run", "--rm", "-i", "-e", "RELAYARR_ADMIN_BASE_URL", "-e", "RELAYARR_ADMIN_KEY", "ghcr.io/yodie98/relayarr:latest", "mcp"],
       "env": {
         "RELAYARR_ADMIN_BASE_URL": "https://relayarr.example.com",
         "RELAYARR_ADMIN_KEY": "<admin-key>"

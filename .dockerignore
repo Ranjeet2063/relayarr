@@ -14,3 +14,4 @@ docs
 tests
 ui/node_modules
 ui/dist
+rust/target

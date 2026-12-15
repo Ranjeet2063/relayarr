@@ -98,7 +98,7 @@ export const api = {
   revokeApiKey: (id: string) => request<any>(`/admin/api/api-keys/${id}`, { method: "DELETE" }),
   rotateApiKey: (id: string) => request<any>(`/admin/api/api-keys/${id}/rotate`, { method: "POST", body: "{}" }),
   profiles: (service: string) => request<any>(`/admin/api/profiles?service=${service}`),
-  rules: (service: string) => request<any>(`/admin/api/rules?service=${service}`),
+  rules: (service?: string) => request<any>(service ? `/admin/api/rules?service=${service}` : "/admin/api/rules"),
   rootFolders: (service: string) => request<any>(`/admin/api/root-folders?service=${service}`),
   createRule: (rule: unknown) => request<any>("/admin/api/rules", { method: "POST", body: JSON.stringify(rule) }),
   updateRule: (id: string, rule: unknown) =>

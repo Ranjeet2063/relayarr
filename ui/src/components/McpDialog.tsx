@@ -64,7 +64,7 @@ export function McpDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
   const prompt = `Connect to my Relayarr gateway MCP server and use it as your admin interface for Relayarr.
 
 Server URL: ${normalizedUrl}
-Authentication: send header \`Authorization: Bearer <ADMIN_KEY>\` on every request. This is a static bearer token (a Relayarr API key), not an OAuth flow — in OpenCode set \`"oauth": false\` and that header with the key from my RELAYARR_ADMIN_KEY environment variable; in generic mcpServers configs use the same header; for local stdio run \`python -m quality_relay.mcp_server\` with RELAYARR_ADMIN_BASE_URL=${baseUrl} and RELAYARR_ADMIN_KEY set.
+Authentication: send header \`Authorization: Bearer <ADMIN_KEY>\` on every request. This is a static bearer token (a Relayarr API key), not an OAuth flow — in OpenCode set \`"oauth": false\` and that header with the key from my RELAYARR_ADMIN_KEY environment variable; in generic mcpServers configs use the same header; for local stdio run \`relayarr mcp\` with RELAYARR_ADMIN_BASE_URL=${baseUrl} and RELAYARR_ADMIN_KEY set.
 
 Add it to your MCP configuration in whatever format your client uses, then verify it works by calling relayarr_status and relayarr_setup_check and telling me the result and how many tools you can see. Once verified, roll this key by calling relayarr_api_key_rotate_current and give me the new key so I can update my config/env for future sessions (the old key stops working immediately) — never echo keys back to me beyond that single handoff.
 

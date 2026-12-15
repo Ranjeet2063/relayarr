@@ -90,15 +90,30 @@ def _seed_state(state_dir: Path, seerr_url: str, seerr_key: str, app_url: str, o
         al.record("denied", "/api/v3/movie/1", "DELETE", "radarr", "dev", "DELETE blocked", 403)
 
 
-def _py_snapshot():
+def _src_snapshot(use_rust: bool):
     snap = {}
-    for p in (ROOT / "quality_relay").rglob("*.py"):
+    if use_rust:
+        paths = list((ROOT / "rust/src").rglob("*.rs")) + [ROOT / "rust/Cargo.toml"]
+    else:
+        paths = list((ROOT / "quality_relay").rglob("*.py"))
+    for p in paths:
         try:
             st = p.stat()
             snap[str(p)] = (st.st_mtime_ns, st.st_size)
         except OSError:
             pass
     return snap
+
+
+def _rust_binary():
+    rel = ROOT / "rust/target/release/relayarr"
+    dbg = ROOT / "rust/target/debug/relayarr"
+    if rel.is_file():
+        return rel
+    if dbg.is_file():
+        return dbg
+    subprocess.run(["cargo", "build"], cwd=str(ROOT / "rust"), check=True)
+    return dbg
 
 
 def main():
@@ -218,13 +233,19 @@ def main():
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
 
+    use_rust = os.environ.get("DEV_BACKEND", "rust").strip().lower() != "python"
+
     def _start_gw():
+        if use_rust:
+            bin_path = _rust_binary()
+            return subprocess.Popen([str(bin_path)], env=gw_env, cwd=str(ROOT))
         return subprocess.Popen([sys.executable, "-m", "quality_relay.gateway_main"], env=gw_env, cwd=str(ROOT))
 
     time.sleep(0.5)
     gw_proc = _start_gw()
-    snap = _py_snapshot()
-    print(f"[relayarr-dev] mocks=127.0.0.1:{mock_base_port}-{mock_base_port+3} gateway=127.0.0.1:{gateway_port} state={state_dir}", flush=True)
+    snap = _src_snapshot(use_rust)
+    backend_label = "rust" if use_rust else "python"
+    print(f"[relayarr-dev] backend={backend_label} mocks=127.0.0.1:{mock_base_port}-{mock_base_port+3} gateway=127.0.0.1:{gateway_port} state={state_dir}", flush=True)
 
     try:
         while not stopping:
@@ -232,10 +253,17 @@ def main():
             if mock_proc.poll() is not None:
                 print("[relayarr-dev] mock backend exited; restarting", flush=True)
                 mock_proc = subprocess.Popen([sys.executable, str(ROOT / "dev/mock_backends.py")], env=mock_env, cwd=str(ROOT))
-            cur = _py_snapshot()
+            cur = _src_snapshot(use_rust)
             if cur != snap:
                 snap = cur
-                print("[relayarr-dev] Python change detected; restarting gateway", flush=True)
+                if use_rust:
+                    print("[relayarr-dev] Rust change detected; rebuilding...", flush=True)
+                    res = subprocess.run(["cargo", "build", "--release"], cwd=str(ROOT / "rust"))
+                    if res.returncode != 0:
+                        print("[relayarr-dev] Rust build failed; keeping previous gateway running", flush=True)
+                        continue
+                else:
+                    print("[relayarr-dev] Python change detected; restarting gateway", flush=True)
                 if gw_proc and gw_proc.poll() is None:
                     gw_proc.terminate()
                     try:

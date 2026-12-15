@@ -1,5 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, FlaskConical, Folder, GripVertical, Pencil, Play, Plus, ShieldBan, SlidersHorizontal, Trash2, X } from "lucide-react";
+import {
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  FlaskConical,
+  Folder,
+  GripVertical,
+  Loader2,
+  Pencil,
+  Plus,
+  ShieldBan,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from "lucide-react";
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -11,7 +27,6 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Input } from "@/components/ui/input";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -73,6 +88,9 @@ const FIELD_LABELS: Record<string, string> = {
   network: "Network", seasons_count: "Seasons", monitored_seasons_count: "Monitored seasons",
   requested_profile_id: "Requested profile",
 };
+
+const UPGRADED_PILL = "border-emerald-500/35 bg-emerald-500/15 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300";
+const DEFAULT_PILL = "border-sky-500/35 bg-sky-500/15 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300";
 
 interface RuleTemplate {
   label: string;
@@ -243,7 +261,7 @@ function MultiSearchEditor({ values, onChange, fetcher, staticOptions, placehold
   }
 
   return (
-    <span className="flex flex-wrap items-center gap-1.5">
+    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
       {values.map((v) => (
         <Badge key={v} variant="secondary" className="gap-1">
           {v}
@@ -292,7 +310,7 @@ function ChipsInput({ values, onChange, numeric, placeholder }: { values: (strin
     setText("");
   }
   return (
-    <span className="flex flex-wrap items-center gap-1.5">
+    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
       {values.map((v, i) => (
         <Badge key={i} variant="secondary" className="gap-1">
           {String(v)}
@@ -300,7 +318,7 @@ function ChipsInput({ values, onChange, numeric, placeholder }: { values: (strin
         </Badge>
       ))}
       <span className="flex items-center gap-1">
-        <Input className="w-36" value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder}
+        <Input className="w-32" value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} />
         <Button type="button" variant="outline" size="sm" onClick={add}><Plus className="size-3.5" />Add</Button>
       </span>
@@ -317,7 +335,7 @@ function ConditionValue({ service, cond, onChange }: { service: string; cond: Co
   if (multi && kind === "list_str") {
     const values = asStringArray(cond.value);
     if (cond.field === "cast" || cond.field === "director")
-      return <MultiSearchEditor values={values} onChange={onChange} fetcher={api.searchPerson} placeholder="Add actor/director" />;
+      return <MultiSearchEditor values={values} onChange={onChange} fetcher={api.searchPerson} placeholder="Add person" />;
     if (cond.field === "studio")
       return <MultiSearchEditor values={values} onChange={onChange} fetcher={api.searchCompany} placeholder="Add studio" />;
     if (cond.field === "genre")
@@ -330,11 +348,11 @@ function ConditionValue({ service, cond, onChange }: { service: string; cond: Co
 
   const single = Array.isArray(cond.value) ? cond.value.join(", ") : cond.value;
   if (cond.field === "cast" || cond.field === "director")
-    return <SearchCombobox value={single} onChange={(v) => onChange(v)} fetcher={api.searchPerson} placeholder="Search TMDB people…" className="w-full sm:w-72" />;
+    return <SearchCombobox value={single} onChange={(v) => onChange(v)} fetcher={api.searchPerson} placeholder="Search TMDB people…" className="w-full min-w-0 flex-1" />;
   if (cond.field === "studio")
-    return <SearchCombobox value={single} onChange={(v) => onChange(v)} fetcher={api.searchCompany} placeholder="Search TMDB companies…" className="w-full sm:w-72" />;
+    return <SearchCombobox value={single} onChange={(v) => onChange(v)} fetcher={api.searchCompany} placeholder="Search TMDB companies…" className="w-full min-w-0 flex-1" />;
   if (cond.field === "genre")
-    return <SearchCombobox value={single} onChange={(v) => onChange(v)} staticOptions={GENRES} placeholder="Pick a genre…" className="w-full sm:w-72" />;
+    return <SearchCombobox value={single} onChange={(v) => onChange(v)} staticOptions={GENRES} placeholder="Pick a genre…" className="w-full min-w-0 flex-1" />;
   if (cond.field === "title")
     return (
       <SearchCombobox
@@ -342,15 +360,15 @@ function ConditionValue({ service, cond, onChange }: { service: string; cond: Co
         onChange={(v) => onChange(v)}
         fetcher={service === "radarr" ? api.searchMovie : api.searchSeries}
         placeholder={service === "radarr" ? "Search movies…" : "Search series…"}
-        className="w-full sm:w-72"
+        className="w-full min-w-0 flex-1"
       />
     );
   return (
     <Input
-      className="w-full sm:w-64"
+      className="w-full min-w-0 flex-1"
       value={single}
       onChange={(e) => onChange(e.target.value)}
-      placeholder={kind === "list_int" ? "TMDB numeric id" : "value"}
+      placeholder={kind === "list_int" ? "TMDB numeric id" : "Value"}
       inputMode={kind === "int" || kind === "float" || kind === "list_int" ? "decimal" : undefined}
     />
   );
@@ -419,11 +437,11 @@ function RuleForm({ service, profiles, rootFolders, initialRule, appendPriority,
           op: c.op,
           value: Array.isArray(c.value) ? c.value : c.op === "is_true" || c.op === "is_false" ? "" : String(c.value ?? ""),
         }))
-      : [{ field: service === "radarr" ? "rating" : "genre", op: service === "radarr" ? "gte" : "contains", value: "" }])
+      : [{ field: service === "radarr" ? "imdb_rating" : "imdb_rating", op: "gte", value: "" }])
   );
   const [busy, setBusy] = useState(false);
+  const [testOpen, setTestOpen] = useState(false);
   const [testHit, setTestHit] = useState<SearchHit | null>(null);
-  const [testId, setTestId] = useState("");
   const [testBusy, setTestBusy] = useState(false);
   const [testRes, setTestRes] = useState<any>(null);
   const [appliedTemplate, setAppliedTemplate] = useState<string | null>(null);
@@ -459,9 +477,7 @@ function RuleForm({ service, profiles, rootFolders, initialRule, appendPriority,
     };
   }
 
-  async function runDraftTest() {
-    const id = testHit?.id ?? parseInt(testId, 10);
-    if (!id) { toast.error("Pick a title or enter an ID to test"); return; }
+  async function runDraftTestFor(hit: SearchHit) {
     let draft: any;
     try {
       draft = buildPayload();
@@ -472,8 +488,8 @@ function RuleForm({ service, profiles, rootFolders, initialRule, appendPriority,
     setTestBusy(true);
     try {
       const body = service === "radarr"
-        ? { service, tmdb_id: id, draft_rule: draft }
-        : { service, tvdb_id: id, draft_rule: draft };
+        ? { service, tmdb_id: hit.id, draft_rule: draft }
+        : { service, tvdb_id: hit.id, draft_rule: draft };
       setTestRes(await api.preview(body));
     } catch (err) {
       toast.error(String(err));
@@ -509,200 +525,471 @@ function RuleForm({ service, profiles, rootFolders, initialRule, appendPriority,
     }
   }
 
+  const selectedProfile = profiles.find((p) => String(p.id) === String(profileId));
   const canSubmit = Boolean(name.trim()) && (actionType === "keep_default" || Boolean(profileId)) && !busy;
 
   return (
     <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4">
-      <FieldGroup>
-      {!isEdit && TEMPLATES[service].length > 0 && (
-        <div className="flex flex-col gap-2 border-b pb-4">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-muted-foreground">Starter templates</span>
-            <span className="text-[11px] text-muted-foreground">Hover to preview · click to fill</span>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {TEMPLATES[service].map((tpl) => {
-              const active = appliedTemplate === tpl.name;
-              return (
-                <HoverCard key={tpl.name} openDelay={150} closeDelay={100}>
-                  <HoverCardTrigger asChild>
-                    <button
-                      type="button"
-                      onClick={() => applyTemplate(tpl)}
-                      className={`flex items-center gap-3 rounded-lg border px-3 py-2 text-left transition-colors ${
-                        active
-                          ? "border-primary/60 bg-primary/5"
-                          : "bg-card hover:border-foreground/25 hover:bg-muted/40"
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 text-sm font-medium">
-                          <span>{tpl.label}</span>
-                          {active && <Check className="size-3.5 text-primary" />}
-                        </div>
-                        <p className="text-xs text-muted-foreground">{tpl.subtitle}</p>
-                      </div>
-                    </button>
-                  </HoverCardTrigger>
-                  <HoverCardContent align="start" className="w-[min(20rem,calc(100vw-2rem))]">
-                    <div className="flex flex-col gap-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-semibold">{tpl.name}</span>
-                        <Badge variant="secondary" className="text-[11px] font-normal">
-                          {tpl.actionType === "keep_default" ? "Keep default" : "Apply profile"}
-                        </Badge>
-                      </div>
-                      <p className="text-xs text-muted-foreground">{tpl.description}</p>
-                      <div className="rounded-md border bg-muted/40 px-2.5 py-2 text-xs">
-                        <div className="mb-1 text-[11px] font-medium text-muted-foreground">
-                          Matches {tpl.match === "any" ? "any" : "all"} of:
-                        </div>
-                        <ul className="flex flex-col gap-1 font-mono text-[11px]">
-                          {tpl.conditions.map((c, idx) => (
-                            <li key={idx}>
-                              {fieldLabel(c.field)} {OP_LABELS[c.op] || c.op} {Array.isArray(c.value) ? c.value.join(", ") : c.value}
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    </div>
-                  </HoverCardContent>
-                </HoverCard>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      <div className="grid gap-4 md:grid-cols-3">
-        <Field><FieldLabel>Rule name</FieldLabel><Input value={name} onChange={(e) => setName(e.target.value)} required placeholder="e.g. Top IMDb" /></Field>
-        <Field>
-          <FieldLabel>Action</FieldLabel>
-          <Select value={actionType} onValueChange={(v) => setActionType(v === "keep_default" ? "keep_default" : "apply_profile")}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="apply_profile">Apply quality profile</SelectItem>
-              <SelectItem value="keep_default">Keep submitted profile (stop)</SelectItem>
-            </SelectContent>
-          </Select>
-        </Field>
-        <Field orientation="horizontal" className="items-end pb-1">
-          <Switch id="rule-enabled" checked={enabled} onCheckedChange={setEnabled} /><Label htmlFor="rule-enabled">Enabled</Label>
-        </Field>
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2">
-        {actionType === "apply_profile" ? (
-          <Field>
-            <FieldLabel>Target profile</FieldLabel>
-            <Select value={profileId} onValueChange={setProfileId} required>
-              <SelectTrigger><SelectValue placeholder="Select profile…" /></SelectTrigger>
-              <SelectContent>
-                {profiles.map((p: any) => <SelectItem key={p.id} value={String(p.id)}>{p.name} (#{p.id})</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </Field>
-        ) : (
-          <div className="flex items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-            <ShieldBan className="size-4 shrink-0" />
-            <span>Keeps the submitted profile and stops checking lower rules.</span>
-          </div>
-        )}
-        {rootFolders.length > 0 && (
-          <Field>
-            <FieldLabel>Root folder override (optional)</FieldLabel>
-            <Select value={rootFolder || "__keep__"} onValueChange={(v) => setRootFolder(v === "__keep__" ? "" : v)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__keep__">Keep submitted root folder</SelectItem>
-                {rootFolders.map((rf) => <SelectItem key={rf} value={rf}>{rf}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </Field>
-        )}
-      </div>
-
-      <Field>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <FieldLabel>Conditions</FieldLabel>
-          <div className="inline-flex rounded-md border p-0.5 text-xs">
-            <button type="button" onClick={() => setMatchMode("all")}
-              className={`rounded px-2 py-0.5 font-medium transition-colors ${matchMode === "all" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>
-              Match ALL (AND)
-            </button>
-            <button type="button" onClick={() => setMatchMode("any")}
-              className={`rounded px-2 py-0.5 font-medium transition-colors ${matchMode === "any" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>
-              Match ANY (OR)
-            </button>
-          </div>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          {matchMode === "all" ? "All conditions must match." : "Any condition may match."}
-        </p>
-        {conds.map((c, i) => (
-          <div key={i} className="flex flex-wrap items-center gap-2">
-            <Select value={c.field} onValueChange={(v) => setConds(conds.map((x, j) => j === i ? { field: v, op: opsForField(v, fields[v])[0], value: "" } : x))}>
-              <SelectTrigger className="w-full sm:w-44"><SelectValue /></SelectTrigger>
-              <SelectContent>{Object.keys(fields).map((f) => <SelectItem key={f} value={f}>{fieldLabel(f)}</SelectItem>)}</SelectContent>
-            </Select>
-            <Select value={c.op} onValueChange={(v) => setConds(conds.map((x, j) => j === i ? { ...x, op: v, value: "" } : x))}>
-              <SelectTrigger className="w-full sm:w-44"><SelectValue /></SelectTrigger>
-              <SelectContent>{opsForField(c.field, fields[c.field]).map((op) => <SelectItem key={op} value={op}>{OP_LABELS[op] || op}</SelectItem>)}</SelectContent>
-            </Select>
-            <ConditionValue service={service} cond={c} onChange={(v) => setConds(conds.map((x, j) => j === i ? { ...x, value: v } : x))} />
-            <Button type="button" variant="ghost" size="icon" onClick={() => setConds(conds.filter((_, j) => j !== i))} disabled={conds.length === 1} aria-label="Remove condition"><X className="size-4" /></Button>
-          </div>
-        ))}
-        <Button type="button" variant="outline" size="sm" onClick={() => { const f = Object.keys(fields)[0]; setConds([...conds, { field: f, op: opsForField(f, fields[f])[0], value: "" }]); }}>Add condition</Button>
-      </Field>
-
-      {/* Inline draft tester — test before saving */}
-      <div className="flex flex-col gap-2 rounded-lg border bg-muted/30 p-3">
-        <span className="flex items-center gap-1.5 text-xs font-medium">
-          <FlaskConical className="size-3.5" /> Test draft
-        </span>
-        <div className="flex flex-wrap items-center gap-2">
-          <SearchCombobox
-            value={testHit ? testHit.name : ""}
-            onChange={(n) => { if (!n) { setTestHit(null); setTestId(""); } }}
-            onSelectHit={(h) => { setTestHit(h); setTestId(String(h.id)); }}
-            fetcher={service === "radarr" ? api.searchMovie : api.searchSeries}
-            placeholder={service === "radarr" ? "Search movies…" : "Search series…"}
-            className="w-full sm:w-60"
-          />
-          <Input className="w-32 sm:w-28" type="number" placeholder={service === "radarr" ? "TMDB id" : "TVDB id"} value={testId} onChange={(e) => { setTestId(e.target.value); setTestHit(null); }} />
-          <Button type="button" variant="secondary" size="sm" onClick={runDraftTest} disabled={testBusy}>
-            <Play className="size-3.5" /> {testBusy ? "Testing…" : "Test draft"}
-          </Button>
-        </div>
-        {testRes && (
-          <div className="mt-1 flex flex-col gap-1.5 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <strong>{testRes.title}</strong>
-              {testRes.rules_trace?.[0]?.matched ? (
-                <Badge variant="outline" className="gap-1 border-emerald-500/35 bg-emerald-500/15 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300"><Check className="size-3" />Would match</Badge>
-              ) : (
-                <Badge variant="secondary">Would not match</Badge>
-              )}
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
+        {/* Starter templates (new rule only) */}
+        {!isEdit && TEMPLATES[service].length > 0 && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Starter templates</span>
+              <span className="hidden text-[11px] text-muted-foreground sm:inline">Hover to inspect · click to fill</span>
             </div>
-            {(testRes.rules_trace?.[0]?.checks || []).map((c: any, ci: number) => (
-              <div key={ci} className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
-                <span>{conditionText(c)}</span>
-                <span>actual: {formatValue(c.actual)} · {c.pass ? "✓" : "✗"}</span>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {TEMPLATES[service].map((tpl) => {
+                const active = appliedTemplate === tpl.name;
+                return (
+                  <HoverCard key={tpl.name} openDelay={150} closeDelay={100}>
+                    <HoverCardTrigger asChild>
+                      <button
+                        type="button"
+                        onClick={() => applyTemplate(tpl)}
+                        className={`flex flex-col items-start rounded-lg border px-3 py-2 text-left transition-colors ${
+                          active
+                            ? "border-emerald-500/50 bg-emerald-500/10"
+                            : "bg-card hover:border-foreground/25 hover:bg-muted/40"
+                        }`}
+                      >
+                        <div className="flex w-full items-center justify-between gap-1 text-xs font-medium">
+                          <span className="truncate">{tpl.label}</span>
+                          {active && <Check className="size-3.5 shrink-0 text-emerald-500" />}
+                        </div>
+                        <p className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground">{tpl.subtitle}</p>
+                      </button>
+                    </HoverCardTrigger>
+                    <HoverCardContent align="start" className="w-[min(20rem,calc(100vw-2rem))]">
+                      <div className="flex flex-col gap-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-semibold">{tpl.name}</span>
+                          <Badge variant="outline" className={`text-[11px] font-normal ${tpl.actionType === "keep_default" ? DEFAULT_PILL : UPGRADED_PILL}`}>
+                            {tpl.actionType === "keep_default" ? "Keep default" : "Upgrade profile"}
+                          </Badge>
+                        </div>
+                        <p className="text-xs text-muted-foreground">{tpl.description}</p>
+                        <div className="rounded-md border bg-muted/40 px-2.5 py-2 text-xs">
+                          <div className="mb-1 text-[11px] font-medium text-muted-foreground">
+                            Matches {tpl.match === "any" ? "any" : "all"} of:
+                          </div>
+                          <ul className="flex flex-col gap-1 font-mono text-[11px]">
+                            {tpl.conditions.map((c, idx) => (
+                              <li key={idx}>
+                                {fieldLabel(c.field)} {OP_LABELS[c.op] || c.op} {Array.isArray(c.value) ? c.value.join(", ") : c.value}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+                    </HoverCardContent>
+                  </HoverCard>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Rule name & enabled toggle */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <Label htmlFor="rule-name" className="text-xs font-medium text-muted-foreground">Rule name</Label>
+            <Input
+              id="rule-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+              placeholder="e.g. Top IMDb, Favorite Directors"
+            />
+          </div>
+          <label
+            htmlFor="rule-enabled"
+            className="flex h-9 shrink-0 cursor-pointer items-center justify-between gap-3 rounded-md border bg-muted/20 px-3 text-sm sm:justify-start"
+          >
+            <span className="text-xs font-medium">Enabled</span>
+            <Switch id="rule-enabled" checked={enabled} onCheckedChange={setEnabled} />
+          </label>
+        </div>
+
+        {/* Section 1: When (Conditions) */}
+        <div className="space-y-3 rounded-xl border bg-muted/20 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">When</h3>
+              <p className="text-xs text-muted-foreground">
+                {matchMode === "all" ? "Every condition below must match." : "At least one condition below must match."}
+              </p>
+            </div>
+            <div className="inline-flex rounded-lg border bg-background p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setMatchMode("all")}
+                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                  matchMode === "all" ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                All (AND)
+              </button>
+              <button
+                type="button"
+                onClick={() => setMatchMode("any")}
+                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                  matchMode === "any" ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Any (OR)
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            {conds.map((c, i) => (
+              <div key={i} className="flex flex-col gap-2 rounded-lg border bg-card p-2.5 sm:flex-row sm:items-center">
+                <div className="grid grid-cols-1 gap-2 sm:flex sm:shrink-0 sm:items-center">
+                  <Select
+                    value={c.field}
+                    onValueChange={(v) => setConds(conds.map((x, j) => j === i ? { field: v, op: opsForField(v, fields[v])[0], value: "" } : x))}
+                  >
+                    <SelectTrigger className="w-full sm:w-44"><SelectValue /></SelectTrigger>
+                    <SelectContent>{Object.keys(fields).map((f) => <SelectItem key={f} value={f}>{fieldLabel(f)}</SelectItem>)}</SelectContent>
+                  </Select>
+                  <Select
+                    value={c.op}
+                    onValueChange={(v) => setConds(conds.map((x, j) => j === i ? { ...x, op: v, value: "" } : x))}
+                  >
+                    <SelectTrigger className="w-full sm:w-36"><SelectValue /></SelectTrigger>
+                    <SelectContent>{opsForField(c.field, fields[c.field]).map((op) => <SelectItem key={op} value={op}>{OP_LABELS[op] || op}</SelectItem>)}</SelectContent>
+                  </Select>
+                </div>
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <ConditionValue
+                    service={service}
+                    cond={c}
+                    onChange={(v) => setConds(conds.map((x, j) => j === i ? { ...x, value: v } : x))}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className="ml-auto shrink-0 text-muted-foreground hover:text-destructive"
+                    onClick={() => setConds(conds.filter((_, j) => j !== i))}
+                    disabled={conds.length === 1}
+                    aria-label="Remove condition"
+                  >
+                    <X className="size-4" />
+                  </Button>
+                </div>
               </div>
             ))}
           </div>
-        )}
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              const f = Object.keys(fields)[0];
+              setConds([...conds, { field: f, op: opsForField(f, fields[f])[0], value: "" }]);
+            }}
+          >
+            <Plus className="size-3.5" /> Add condition
+          </Button>
+        </div>
+
+        {/* Section 2: Then (Action) */}
+        <div className="space-y-3 rounded-xl border bg-muted/20 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Then</h3>
+              <p className="text-xs text-muted-foreground">
+                {actionType === "apply_profile"
+                  ? "Override the quality profile submitted by Seerr."
+                  : "Keep Seerr's submitted profile and stop checking lower rules."}
+              </p>
+            </div>
+            <div className="inline-flex rounded-lg border bg-background p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setActionType("apply_profile")}
+                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                  actionType === "apply_profile" ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Upgrade profile
+              </button>
+              <button
+                type="button"
+                onClick={() => setActionType("keep_default")}
+                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                  actionType === "keep_default" ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Keep default
+              </button>
+            </div>
+          </div>
+
+          <div className={`grid gap-3 ${rootFolders.length > 0 ? "sm:grid-cols-2" : ""}`}>
+            {actionType === "apply_profile" ? (
+              <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">Target quality profile</Label>
+                <Select value={profileId} onValueChange={setProfileId} required>
+                  <SelectTrigger><SelectValue placeholder="Select profile…" /></SelectTrigger>
+                  <SelectContent>
+                    {profiles.map((p: any) => <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2.5 text-xs text-muted-foreground">
+                <ShieldBan className="size-4 shrink-0 text-sky-500" />
+                <span>Prevents lower-priority rules from upgrading matching titles.</span>
+              </div>
+            )}
+            {rootFolders.length > 0 && (
+              <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">Root folder override (optional)</Label>
+                <Select value={rootFolder || "__keep__"} onValueChange={(v) => setRootFolder(v === "__keep__" ? "" : v)}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__keep__">Keep submitted root folder</SelectItem>
+                    {rootFolders.map((rf) => <SelectItem key={rf} value={rf}>{rf}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Collapsible draft tester — stays out of the way until opened */}
+        <div className="rounded-xl border bg-muted/15">
+          <button
+            type="button"
+            onClick={() => setTestOpen((o) => !o)}
+            className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <span className="flex items-center gap-2">
+              <FlaskConical className="size-3.5" />
+              Test this rule against a {service === "radarr" ? "movie" : "series"} before saving
+            </span>
+            {testOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+          </button>
+          {testOpen && (
+            <div className="space-y-3 border-t px-3.5 py-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <SearchCombobox
+                  value={testHit ? testHit.name : ""}
+                  onChange={(n) => { if (!n) { setTestHit(null); setTestRes(null); } }}
+                  onSelectHit={(h) => { setTestHit(h); void runDraftTestFor(h); }}
+                  fetcher={service === "radarr" ? api.searchMovie : api.searchSeries}
+                  placeholder={service === "radarr" ? "Search movie or enter TMDB ID…" : "Search series or enter TVDB ID…"}
+                  className="w-full sm:flex-1"
+                />
+                {testHit && (
+                  <Button type="button" variant="outline" size="sm" onClick={() => void runDraftTestFor(testHit)} disabled={testBusy}>
+                    {testBusy ? <Loader2 className="size-3.5 animate-spin" /> : "Re-test"}
+                  </Button>
+                )}
+              </div>
+              {testBusy && !testRes && (
+                <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Loader2 className="size-3.5 animate-spin" /> Evaluating draft…
+                </p>
+              )}
+              {testRes && (
+                <div className="space-y-2 rounded-lg border bg-card p-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium">{testRes.title}</span>
+                    {testRes.rules_trace?.[0]?.matched ? (
+                      <Badge variant="outline" className={`gap-1 ${UPGRADED_PILL}`}><Check className="size-3" />Would match</Badge>
+                    ) : (
+                      <Badge variant="secondary">Would not match</Badge>
+                    )}
+                  </div>
+                  <div className="divide-y">
+                    {(testRes.rules_trace?.[0]?.checks || []).map((c: any, ci: number) => (
+                      <div key={ci} className="flex flex-wrap items-center justify-between gap-2 py-1.5 first:pt-0 last:pb-0">
+                        <span className="text-foreground/90">{conditionText(c)}</span>
+                        <span className="flex items-center gap-1.5 text-muted-foreground">
+                          <span className="max-w-44 truncate font-mono text-[11px]" title={formatValue(c.actual, c.field)}>
+                            {formatValue(c.actual, c.field)}
+                          </span>
+                          {c.pass
+                            ? <Check className="size-3.5 shrink-0 text-emerald-500" />
+                            : <X className="size-3.5 shrink-0 text-destructive/70" />}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
-      </FieldGroup>
-      </div>
-      <div className="flex shrink-0 items-center justify-end gap-2 border-t bg-muted/40 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
-        <Button type="submit" disabled={!canSubmit}>{isEdit ? "Save changes" : "Save rule"}</Button>
+      {/* Pinned mobile-safe footer */}
+      <div className="flex shrink-0 items-center justify-between gap-3 border-t bg-muted/40 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5">
+        <span className="hidden truncate text-xs text-muted-foreground sm:inline">
+          {conds.length} condition{conds.length === 1 ? "" : "s"} ({matchMode.toUpperCase()})
+          {actionType === "keep_default"
+            ? " → Keep default"
+            : selectedProfile
+              ? ` → ${selectedProfile.name}`
+              : ""}
+        </span>
+        <div className="ml-auto flex items-center gap-2">
+          <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
+          <Button type="submit" disabled={!canSubmit}>{isEdit ? "Save changes" : "Save rule"}</Button>
+        </div>
       </div>
     </form>
+  );
+}
+
+/** Clean modal for testing any movie/series against the active rule list. */
+function TestRulesDialog({ service, open, onOpenChange, initialId }: {
+  service: "radarr" | "sonarr";
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  initialId?: number;
+}) {
+  const [hit, setHit] = useState<SearchHit | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<any>(null);
+
+  async function runFor(id: number) {
+    setBusy(true);
+    try {
+      const body = service === "radarr" ? { service, tmdb_id: id } : { service, tvdb_id: id };
+      setPreview(await api.preview(body));
+    } catch (err) {
+      toast.error(String(err));
+      setPreview(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    if (initialId) {
+      setHit(null);
+      void runFor(initialId);
+    }
+  }, [open, initialId, service]);
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex max-h-[calc(100dvh-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-h-[85dvh] sm:max-w-xl">
+        <DialogHeader className="shrink-0 border-b px-4 py-3.5 pr-12 sm:px-5">
+          <DialogTitle className="flex items-center gap-2">
+            <FlaskConical className="size-4 text-muted-foreground" />
+            Test {service === "radarr" ? "movie" : "series"} rules
+          </DialogTitle>
+          <DialogDescription>
+            Pick a title (or type a {service === "radarr" ? "TMDB" : "TVDB"} ID) to see which rule matches first.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
+          <div className="flex items-center gap-2">
+            <SearchCombobox
+              value={hit ? hit.name : ""}
+              onChange={(n) => { if (!n) { setHit(null); setPreview(null); } }}
+              onSelectHit={(h) => { setHit(h); void runFor(h.id); }}
+              fetcher={service === "radarr" ? api.searchMovie : api.searchSeries}
+              placeholder={service === "radarr" ? "Search movies or enter TMDB ID…" : "Search series or enter TVDB ID…"}
+              className="w-full flex-1"
+            />
+          </div>
+
+          {busy && (
+            <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" /> Evaluating rules…
+            </div>
+          )}
+
+          {!busy && !preview && (
+            <div className="rounded-xl border border-dashed px-4 py-8 text-center text-xs text-muted-foreground">
+              Search for any {service === "radarr" ? "movie" : "series"} above to simulate your active rules in priority order.
+            </div>
+          )}
+
+          {!busy && preview && (
+            <div className="space-y-3">
+              {/* Outcome summary banner */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/25 px-3.5 py-3">
+                <div className="min-w-0">
+                  <div className="truncate font-semibold">{preview.title}</div>
+                  {preview.rule_applied ? (
+                    <p className="text-xs text-muted-foreground">Matched rule “{preview.rule_applied}”</p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">No rule matched — submitted profile kept</p>
+                  )}
+                </div>
+                {preview.final_profile?.profile_name ? (
+                  <Badge variant="outline" className={`gap-1 ${UPGRADED_PILL}`}>
+                    <ArrowUpRight className="size-3" />
+                    {preview.final_profile.profile_name}
+                  </Badge>
+                ) : (
+                  <Badge variant="outline" className={DEFAULT_PILL}>
+                    Default kept
+                  </Badge>
+                )}
+              </div>
+
+              {preview.final_profile?.note && (
+                <p className="text-xs text-muted-foreground">{preview.final_profile.note}</p>
+              )}
+
+              {/* Rule-by-rule trace */}
+              <div className="space-y-2">
+                {(preview.rules_trace || []).map((t: any, ti: number) => (
+                  <div
+                    key={t.id || `${t.rule}-${ti}`}
+                    className={`rounded-lg border px-3 py-2.5 ${
+                      t.matched ? "border-emerald-500/40 bg-emerald-500/5" : "bg-card"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-medium">{t.rule}</span>
+                      {t.matched ? (
+                        <Badge variant="outline" className={`gap-1 text-[11px] ${UPGRADED_PILL}`}>
+                          <Check className="size-3" /> Matched
+                        </Badge>
+                      ) : t.skipped ? (
+                        <Badge variant="secondary" className="text-[11px] font-normal">Disabled</Badge>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">No match</span>
+                      )}
+                    </div>
+                    {(t.checks || []).length > 0 && (
+                      <ul className="mt-2 divide-y border-t pt-1.5">
+                        {t.checks.map((c: any, i: number) => (
+                          <li key={i} className="flex flex-wrap items-center justify-between gap-2 py-1 text-xs first:pt-0 last:pb-0">
+                            <span className="text-foreground/90">{conditionText(c)}</span>
+                            <span className="flex items-center gap-1.5 text-muted-foreground">
+                              <span className="max-w-44 truncate font-mono text-[11px]" title={formatValue(c.actual, c.field)}>
+                                {formatValue(c.actual, c.field)}
+                              </span>
+                              {c.pass
+                                ? <Check className="size-3.5 shrink-0 text-emerald-500" />
+                                : <X className="size-3.5 shrink-0 text-destructive/70" />}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -756,9 +1043,12 @@ function SortableRuleRow({ rule, stat, onEdit, onDelete, onDuplicate, onToggle }
       <TableCell>
         <div className="flex flex-wrap items-center gap-1">
           {rule.action?.type === "keep_default" ? (
-            <Badge variant="secondary" className="gap-1"><ShieldBan className="size-3" />Keep default · stop</Badge>
+            <Badge variant="outline" className={`gap-1 ${DEFAULT_PILL}`}><ShieldBan className="size-3" />Keep default</Badge>
           ) : (
-            <Badge>{rule.action?.profile_name} <span className="opacity-60">#{rule.action?.profile_id}</span></Badge>
+            <Badge variant="outline" className={`gap-1 ${UPGRADED_PILL}`}>
+              <ArrowUpRight className="size-3" />
+              {rule.action?.profile_name}
+            </Badge>
           )}
           {rule.action?.root_folder && (
             <Badge variant="outline" className="gap-1 font-mono text-[11px]"><Folder className="size-3" />{rule.action.root_folder}</Badge>
@@ -769,10 +1059,10 @@ function SortableRuleRow({ rule, stat, onEdit, onDelete, onDuplicate, onToggle }
         <Switch checked={rule.enabled !== false} onCheckedChange={(v) => onToggle(rule, v)} aria-label={`Enable ${rule.name}`} />
       </TableCell>
       <TableCell>
-        <span className="flex gap-1">
-          <Button variant="ghost" size="icon" onClick={() => onDuplicate(rule)} aria-label={`Duplicate ${rule.name}`}><Copy className="size-4" /></Button>
-          <Button variant="ghost" size="icon" onClick={() => onEdit(rule)} aria-label={`Edit ${rule.name}`}><Pencil className="size-4" /></Button>
-          <Button variant="ghost" size="icon" onClick={() => onDelete(rule)} aria-label={`Delete ${rule.name}`}><Trash2 className="size-4" /></Button>
+        <span className="flex justify-end gap-1">
+          <Button variant="ghost" size="icon-sm" onClick={() => onDuplicate(rule)} aria-label={`Duplicate ${rule.name}`}><Copy className="size-3.5" /></Button>
+          <Button variant="ghost" size="icon-sm" onClick={() => onEdit(rule)} aria-label={`Edit ${rule.name}`}><Pencil className="size-3.5" /></Button>
+          <Button variant="ghost" size="icon-sm" onClick={() => onDelete(rule)} aria-label={`Delete ${rule.name}`}><Trash2 className="size-3.5" /></Button>
         </span>
       </TableCell>
     </TableRow>
@@ -785,12 +1075,9 @@ function RulesPanel({ service, initialPreviewId, onCountChange }: { service: "ra
   const [profiles, setProfiles] = useState<any[]>([]);
   const [rootFolders, setRootFolders] = useState<string[]>([]);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [testOpen, setTestOpen] = useState(false);
   const [editing, setEditing] = useState<any | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<any | null>(null);
-  const [previewHit, setPreviewHit] = useState<SearchHit | null>(null);
-  const [previewId, setPreviewId] = useState(initialPreviewId ? String(initialPreviewId) : "");
-  const [preview, setPreview] = useState<any>(null);
-  const previewCardRef = useRef<HTMLDivElement | null>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -815,22 +1102,9 @@ function RulesPanel({ service, initialPreviewId, onCountChange }: { service: "ra
   useEffect(() => { load(); }, [service]);
   useEffect(() => { onCountChange?.(rules.length); }, [rules.length]);
 
-  async function runPreviewFor(id: number) {
-    try {
-      const body = service === "radarr" ? { service, tmdb_id: id } : { service, tvdb_id: id };
-      setPreview(await api.preview(body));
-    } catch (err) {
-      toast.error(String(err));
-      setPreview(null);
-    }
-  }
-
   useEffect(() => {
     if (!initialPreviewId) return;
-    setPreviewId(String(initialPreviewId));
-    setPreviewHit(null);
-    void runPreviewFor(initialPreviewId);
-    setTimeout(() => previewCardRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 150);
+    setTestOpen(true);
   }, [initialPreviewId, service]);
 
   function openCreate() {
@@ -900,20 +1174,14 @@ function RulesPanel({ service, initialPreviewId, onCountChange }: { service: "ra
     }
   }
 
-  async function runPreview() {
-    const id = previewHit?.id ?? parseInt(previewId, 10);
-    if (!id) { toast.error("Pick a title from search (or enter an ID)"); return; }
-    await runPreviewFor(id);
-  }
-
   const enabledCount = rules.filter((r) => r.enabled !== false).length;
 
   return (
     <div className="flex flex-col gap-4">
       <Card>
-        <CardHeader className="flex flex-row items-start justify-between gap-4">
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <CardTitle>{service === "radarr" ? "Movie upgrade rules" : "Series profile rules"}</CardTitle>
+            <CardTitle>{service === "radarr" ? "Movie upgrade rules" : "Series upgrade rules"}</CardTitle>
             <CardDescription>
               Evaluated top to bottom; first match wins. Unmatched titles keep their submitted profile.
             </CardDescription>
@@ -921,7 +1189,14 @@ function RulesPanel({ service, initialPreviewId, onCountChange }: { service: "ra
               {rules.length} rule{rules.length === 1 ? "" : "s"} · {enabledCount} enabled · drag to reorder
             </p>
           </div>
-          <Button onClick={openCreate}><Plus className="size-4" /> New rule</Button>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button variant="outline" onClick={() => setTestOpen(true)}>
+              <FlaskConical className="size-4" /> Test rules
+            </Button>
+            <Button onClick={openCreate}>
+              <Plus className="size-4" /> New rule
+            </Button>
+          </div>
         </CardHeader>
         <CardContent>
           {rules.length === 0 ? (
@@ -929,7 +1204,7 @@ function RulesPanel({ service, initialPreviewId, onCountChange }: { service: "ra
               <SlidersHorizontal className="size-6 text-muted-foreground" />
               <p className="font-medium">No rules yet</p>
               <p className="max-w-sm text-sm text-muted-foreground">
-                Add a rule to override quality profiles for matching titles.
+                Add a rule to automatically upgrade matching {service === "radarr" ? "movies" : "series"} to a higher quality profile.
               </p>
               <Button onClick={openCreate} className="mt-1"><Plus className="size-4" /> New rule</Button>
             </div>
@@ -940,9 +1215,9 @@ function RulesPanel({ service, initialPreviewId, onCountChange }: { service: "ra
                   <TableHeader>
                     <TableRow>
                       <TableHead className="w-8"><span className="sr-only">Reorder</span></TableHead>
-                      <TableHead>Name</TableHead>
+                      <TableHead>Rule</TableHead>
                       <TableHead>Conditions</TableHead>
-                      <TableHead>Applies profile</TableHead>
+                      <TableHead>Profile</TableHead>
                       <TableHead>Enabled</TableHead>
                       <TableHead><span className="sr-only">Actions</span></TableHead>
                     </TableRow>
@@ -961,10 +1236,10 @@ function RulesPanel({ service, initialPreviewId, onCountChange }: { service: "ra
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent
-          className="flex max-h-[calc(100dvh-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-h-[90dvh] sm:max-w-3xl"
+          className="flex max-h-[calc(100dvh-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-h-[90dvh] sm:max-w-2xl"
           onOpenAutoFocus={(e) => e.preventDefault()}
         >
-          <DialogHeader className="shrink-0 border-b px-4 py-3.5 pr-12">
+          <DialogHeader className="shrink-0 border-b px-4 py-3.5 pr-12 sm:px-5">
             <DialogTitle>{editing ? "Edit rule" : "New rule"}</DialogTitle>
             <DialogDescription>
               Evaluated in list order; changes apply immediately.
@@ -985,6 +1260,13 @@ function RulesPanel({ service, initialPreviewId, onCountChange }: { service: "ra
         </DialogContent>
       </Dialog>
 
+      <TestRulesDialog
+        service={service}
+        open={testOpen}
+        onOpenChange={setTestOpen}
+        initialId={initialPreviewId}
+      />
+
       <Dialog open={!!confirmDelete} onOpenChange={(o) => { if (!o) setConfirmDelete(null); }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -999,71 +1281,6 @@ function RulesPanel({ service, initialPreviewId, onCountChange }: { service: "ra
           </div>
         </DialogContent>
       </Dialog>
-
-      <Card ref={previewCardRef}>
-        <CardHeader>
-          <CardTitle>Preview</CardTitle>
-          <CardDescription>Test how a title matches your current rules.</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <SearchCombobox
-              value={previewHit ? `${previewHit.name}` : ""}
-              onChange={(n) => { if (!n) { setPreviewHit(null); setPreviewId(""); } }}
-              onSelectHit={(h) => { setPreviewHit(h); setPreviewId(String(h.id)); }}
-              fetcher={service === "radarr" ? api.searchMovie : api.searchSeries}
-              placeholder={service === "radarr" ? "Search movies…" : "Search series…"}
-              className="w-80"
-            />
-            <Input className="w-36" type="number" placeholder={service === "radarr" ? "or TMDB id" : "or TVDB id"} value={previewId} onChange={(e) => { setPreviewId(e.target.value); setPreviewHit(null); }} />
-            <Button variant="secondary" onClick={runPreview}><Play className="size-4" /> Preview</Button>
-          </div>
-          {preview && (
-            <div className="flex flex-col gap-3 text-sm">
-              <div className="flex flex-wrap items-center gap-2">
-                <strong>{preview.title}</strong>
-                <span aria-hidden="true">→</span>
-                {preview.final_profile?.profile_name ? (
-                  <Badge className="text-sm">{preview.final_profile.profile_name}</Badge>
-                ) : (
-                  <Badge variant="secondary" className="text-sm">Submitted / existing profile kept</Badge>
-                )}
-                {preview.rule_applied && <span className="text-muted-foreground">via rule “{preview.rule_applied}”</span>}
-              </div>
-              {preview.final_profile?.note && <p className="text-xs text-muted-foreground">{preview.final_profile.note}</p>}
-              <div className="flex flex-col gap-2">
-                {(preview.rules_trace || []).map((t: any, ti: number) => (
-                  <div key={t.id || `${t.rule}-${ti}`} className={`rounded-lg border px-3 py-2 ${t.matched ? "border-primary/50 bg-primary/5" : ""}`}>
-                    <div className="mb-1 flex flex-wrap items-center gap-2">
-                      <span className="font-medium">{t.rule}</span>
-                      {t.matched ? (
-                        <Badge className="gap-1"><Check className="size-3.5" />Matched</Badge>
-                      ) : t.skipped ? (
-                        <Badge variant="secondary">Disabled — skipped</Badge>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">No match</span>
-                      )}
-                    </div>
-                    {(t.checks || []).length > 0 && (
-                      <ul className="flex flex-col gap-1">
-                        {t.checks.map((c: any, i: number) => (
-                          <li key={i} className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <span>{conditionText(c)}</span>
-                            <span className="flex items-center gap-2 text-muted-foreground">
-                              <span className="max-w-56 truncate" title={formatValue(c.actual, c.field)}>actual: {formatValue(c.actual, c.field)}</span>
-                              {c.pass ? <Badge className="gap-1"><Check className="size-3.5" />Pass</Badge> : <span>✗</span>}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
     </div>
   );
 }
@@ -1080,8 +1297,16 @@ export function RulesPage({ initialService = "radarr", initialPreviewId, onServi
   return (
     <Tabs value={svc} onValueChange={(v) => { const next = v === "sonarr" ? "sonarr" : "radarr"; setSvc(next); onServiceChange?.(next); }}>
       <TabsList>
-        <TabsTrigger value="radarr" className="gap-2">Radarr movies{counts.radarr !== undefined && <Badge variant="secondary">{counts.radarr}</Badge>}</TabsTrigger>
-        <TabsTrigger value="sonarr" className="gap-2">Sonarr series{counts.sonarr !== undefined && <Badge variant="secondary">{counts.sonarr}</Badge>}</TabsTrigger>
+        <TabsTrigger value="radarr" className="gap-2">
+          <img src="/admin/ui/icons/radarr.ico" alt="" className="size-3.5 rounded-[3px]" />
+          Radarr movies
+          {counts.radarr !== undefined && <Badge variant="secondary">{counts.radarr}</Badge>}
+        </TabsTrigger>
+        <TabsTrigger value="sonarr" className="gap-2">
+          <img src="/admin/ui/icons/sonarr.ico" alt="" className="size-3.5 rounded-[3px]" />
+          Sonarr series
+          {counts.sonarr !== undefined && <Badge variant="secondary">{counts.sonarr}</Badge>}
+        </TabsTrigger>
       </TabsList>
       <TabsContent value="radarr" className="mt-4"><RulesPanel service="radarr" initialPreviewId={svc === "radarr" ? initialPreviewId : undefined} onCountChange={report("radarr")} /></TabsContent>
       <TabsContent value="sonarr" className="mt-4"><RulesPanel service="sonarr" initialPreviewId={svc === "sonarr" ? initialPreviewId : undefined} onCountChange={report("sonarr")} /></TabsContent>

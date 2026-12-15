@@ -117,6 +117,7 @@ class PanelErrorBoundary extends Component<{ children: ReactNode }, { error: str
 }
 
 const SIDEBAR_WIDTH_KEY = "relayarr-sidebar-width";
+const DEFAULT_SIDEBAR_WIDTH = "13rem";
 
 /** Drag handle on the sidebar's right edge: resizes --sidebar-width live
  *  (persisted to localStorage, double-click resets). The variable must be
@@ -132,15 +133,15 @@ function SidebarResizeHandle() {
   const applyWidth = (w: number | null) => {
     const el = drag.current?.el ?? wrapper();
     if (!el) return;
-    if (w === null) el.style.removeProperty("--sidebar-width");
+    if (w === null) el.style.setProperty("--sidebar-width", DEFAULT_SIDEBAR_WIDTH);
     else el.style.setProperty("--sidebar-width", `${w}px`);
   };
 
   // Layout effect (not passive): apply the saved width before first paint,
-  // so a fresh mount never flashes the provider's default 16rem width.
+  // so a fresh mount never flashes the provider's default width.
   useLayoutEffect(() => {
     const saved = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY));
-    if (Number.isFinite(saved) && saved > 0) applyWidth(Math.min(480, Math.max(200, saved)));
+    if (Number.isFinite(saved) && saved > 0) applyWidth(Math.min(360, Math.max(180, saved)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -148,9 +149,9 @@ function SidebarResizeHandle() {
 
   const currentWidth = () => {
     const el = document.querySelector('[data-slot="sidebar-inner"]');
-    return el ? (el as HTMLElement).offsetWidth : 256;
+    return el ? (el as HTMLElement).offsetWidth : 221;
   };
-  const clamp = (w: number) => Math.min(480, Math.max(200, w));
+  const clamp = (w: number) => Math.min(360, Math.max(180, w));
 
   return (
     <div

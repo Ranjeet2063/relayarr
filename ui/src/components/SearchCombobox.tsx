@@ -83,7 +83,7 @@ export function SearchCombobox({ value, onChange, onSelectHit, fetcher, staticOp
           </span>
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-80 p-0" align="start">
+      <PopoverContent className="w-[min(20rem,calc(100vw-2rem))] p-0" align="start">
         <Command shouldFilter={!fetcher}>
           <CommandInput placeholder={placeholder || "Type to search…"} value={input} onValueChange={setInput} />
           <CommandList>
@@ -96,7 +96,12 @@ export function SearchCombobox({ value, onChange, onSelectHit, fetcher, staticOp
                   {o.detail && <span className="text-xs text-muted-foreground">{o.detail}</span>}
                 </CommandItem>
               ))}
-              {fetcher && input.trim().length >= 2 && !options.some((o) => o.name.toLowerCase() === input.trim().toLowerCase()) && (
+              {fetcher && /^\d+$/.test(input.trim()) && onSelectHit && (
+                <CommandItem value={`id-${input.trim()}`} onSelect={() => pick(`#${input.trim()}`, { id: Number(input.trim()), name: `#${input.trim()}`, detail: "" })}>
+                  <span className="ml-2">Use ID #{input.trim()}</span>
+                </CommandItem>
+              )}
+              {fetcher && !/^\d+$/.test(input.trim()) && input.trim().length >= 2 && !options.some((o) => o.name.toLowerCase() === input.trim().toLowerCase()) && (
                 <CommandItem value={`use-${input}`} onSelect={() => pick(input.trim())}>
                   <span className="ml-6">Use “{input.trim()}” as typed</span>
                 </CommandItem>

@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.4
+
+- **Upgrade Rules & Preview redesign:** Replaced the bottom Preview card with a focused **Test rules** modal right next to **New rule** (single smart search bar supporting title lookup or raw TMDB/TVDB IDs with automatic evaluation), overhauled the **New / Edit Rule** modal into clean `When` / `Then` cards with a collapsible draft tester and pinned summary footer, added Radarr/Sonarr icons to service tabs, and unified profile pills to green (upgraded) / blue (default).
+- **Compact desktop sidebar:** Tightened default desktop sidebar width from `16rem` (`272px`) to `13rem` (`221px`), tuned drag-resize bounds (`180–360px`), and fixed double-click reset.
+- **Relayarr branding in Service Health & Status:** Renamed **Gateway** / **Rules & Gateway** to **Relayarr** with the Relayarr icon and live version badge on Dashboard and Settings → Status.
+
 ## v0.1.3
 
 - **Mobile dialog & viewport fixes:** Switched all modals to dynamic viewport height (`100dvh`) with internal scrolling so mobile browser toolbars and keyboards never push dialogs off-screen; pinned the **Cancel / Save rule** footer with iOS safe-area padding on the New/Edit Rule dialog; made condition inputs, search boxes, and popovers responsive on narrow mobile screens; added `viewport-fit=cover` and `overflow-x: clip` to prevent horizontal drift.

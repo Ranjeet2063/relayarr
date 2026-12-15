@@ -26,7 +26,7 @@ const HEALTH_GROUPS = [
   { id: "sonarr", label: "Sonarr", iconSrc: "/admin/ui/icons/sonarr.ico" },
   { id: "tautulli", label: "Tautulli", iconSrc: "/admin/ui/icons/tautulli.ico" },
   { id: "tmdb", label: "TMDB", iconSrc: "/admin/ui/icons/tmdb.ico" },
-  { id: "gateway", label: "Gateway" },
+  { id: "gateway", label: "Relayarr", iconSrc: "/admin/ui/relayarr-icon.png" },
 ];
 
 export function StatusPage({ onNavigate, onOpenService, onTestTitle }: {

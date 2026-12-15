@@ -899,14 +899,15 @@ def create_admin_app(runtime, cfg, audit, notifier, rules_store, settings_store=
                 checks.append({"name": "rules file valid", "ok": True, "detail": f"{len(rules_store.all())} rules", "group": "gateway", "section": None})
             except Exception as exc:
                 checks.append({"name": "rules file valid", "ok": False, "detail": str(exc)[:120], "group": "gateway", "section": None})
+        from .version import VERSION
         if settings_store is not None:
             recovered = bool(getattr(settings_store, "load_error", False))
             checks.append({"name": "settings file valid", "ok": not recovered,
                            "detail": "Recovered from backup" if recovered else "Loaded",
-                           "group": "gateway", "section": None})
+                           "group": "gateway", "section": None, "version": VERSION})
         else:
             checks.append({"name": "settings file valid", "ok": False, "detail": "Not configured",
-                           "group": "gateway", "section": None})
+                           "group": "gateway", "section": None, "version": VERSION})
         if audit is not None:
             try:
                 total = sum(audit.counts().values())

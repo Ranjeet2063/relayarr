@@ -265,7 +265,7 @@ async def test_setup_mode_boots_with_only_state_dir_and_admin_password(tmp_path)
         st = await client.get('/admin/api/status')
         assert st.status_code == 200
         body = st.json()
-        assert body['version'] == '0.1.3'
+        assert body['version'] == '0.1.4'
         assert body['configured_services'] == {'radarr': False, 'sonarr': False, 'tautulli': False, 'tmdb': False}
         chk = await client.get('/admin/api/setup-check')
         assert chk.status_code == 200

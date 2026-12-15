@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, ChevronDown, Loader2, RefreshCw, SlidersHorizontal, XCircle, type LucideIcon } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, Loader2, RefreshCw, XCircle, type LucideIcon } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,7 +23,7 @@ const GROUPS: GroupDef[] = [
   { id: "sonarr", label: "Sonarr", iconSrc: "/admin/ui/icons/sonarr.ico", section: "sonarr" },
   { id: "tautulli", label: "Tautulli", iconSrc: "/admin/ui/icons/tautulli.ico", section: "tautulli" },
   { id: "tmdb", label: "TMDB", iconSrc: "/admin/ui/icons/tmdb.ico", section: "tmdb" },
-  { id: "gateway", label: "Rules & Gateway", icon: SlidersHorizontal },
+  { id: "gateway", label: "Relayarr", iconSrc: "/admin/ui/relayarr-icon.png" },
 ];
 
 const FALLBACK_GROUP: Array<[string, string]> = [

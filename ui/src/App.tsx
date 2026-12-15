@@ -21,6 +21,7 @@ import {
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { NavUser } from "@/components/nav-user";
+import { RelayarrLogo } from "@/components/RelayarrLogo";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, type SessionInfo } from "@/api";
 import { handleOidcCallback } from "@/oidc";
@@ -284,7 +285,7 @@ export default function App() {
             <SidebarMenuItem>
               <SidebarMenuButton size="lg" asChild>
                 <a href="#" onClick={(e) => e.preventDefault()}>
-                  <img src={ICON} alt="Relayarr" className="size-8 rounded-lg" />
+                  <RelayarrLogo className="size-7" />
                   <div className="grid flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
                     <span className="truncate font-medium">Relayarr</span>
                     <span className="truncate text-xs">Admin console</span>

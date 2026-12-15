@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.5
+
+- **New adaptive transparent padlock logo & banner:** Replaced the Relayarr icon across the UI, browser favicons (`prefers-color-scheme`), and README hero banner with the new minimalist padlock logo in clean transparent-background light (`relayarr-icon-light.png`) and dark (`relayarr-icon-dark.png`) variants.
+- **12-color Accent Picker (defaults to Blue):** Added a live 12-color accent swatch picker right below **Theme** in the user menu (`Blue`, `Sky`, `Indigo`, `Violet`, `Purple`, `Pink`, `Rose`, `Red`, `Orange`, `Amber`, `Emerald`, `Teal`), persisted to `localStorage` with zero-flash startup and full light/dark OKLCH tuning.
+- **Theme-safe service pills:** Switched active Radarr/Sonarr/Seerr/Tautulli/TMDB service buttons in Settings to soft accent-tinted outlines so service icons stay crisp across all themes and accent colors.
+
 ## v0.1.4
 
 - **Upgrade Rules & Preview redesign:** Replaced the bottom Preview card with a focused **Test rules** modal right next to **New rule** (single smart search bar supporting title lookup or raw TMDB/TVDB IDs with automatic evaluation), overhauled the **New / Edit Rule** modal into clean `When` / `Then` cards with a collapsible draft tester and pinned summary footer, added Radarr/Sonarr icons to service tabs, and unified profile pills to green (upgraded) / blue (default).

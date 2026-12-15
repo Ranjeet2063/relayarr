@@ -6,6 +6,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSeparator } from 
 import { Input } from "@/components/ui/input";
 import type { SessionInfo } from "@/api";
 import { api } from "@/api";
+import { RelayarrLogo } from "@/components/RelayarrLogo";
 import { startOidcLogin } from "@/oidc";
 import { resolveProvider } from "@/oidcProviders";
 import { cn } from "@/lib/utils";
@@ -56,7 +57,7 @@ export function Login({ session, onLoggedIn }: { session: SessionInfo; onLoggedI
     <div className="bg-muted flex min-h-svh flex-col items-center justify-center gap-6 p-6 md:p-10">
       <div className="flex w-full max-w-sm flex-col gap-6">
         <a href="#" className="flex items-center gap-2 self-center font-medium" onClick={(e) => e.preventDefault()}>
-          <img src="/admin/ui/relayarr-icon.png" alt="Relayarr" className="h-6 w-6 rounded-md" />
+          <RelayarrLogo className="size-6" />
           Relayarr
         </a>
         <div className={cn("flex flex-col gap-6")}>

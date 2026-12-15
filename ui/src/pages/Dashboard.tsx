@@ -19,6 +19,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api, fmtRelativeTs, fmtTs } from "@/api";
 import { AuditEventDialog, CALLER_LABELS, SERVICE_ICONS, actionLabel } from "@/components/AuditEventDialog";
+import { RelayarrLogo } from "@/components/RelayarrLogo";
 
 const HEALTH_GROUPS = [
   { id: "seerr", label: "Seerr", iconSrc: "/admin/ui/icons/seerr.ico" },
@@ -26,7 +27,7 @@ const HEALTH_GROUPS = [
   { id: "sonarr", label: "Sonarr", iconSrc: "/admin/ui/icons/sonarr.ico" },
   { id: "tautulli", label: "Tautulli", iconSrc: "/admin/ui/icons/tautulli.ico" },
   { id: "tmdb", label: "TMDB", iconSrc: "/admin/ui/icons/tmdb.ico" },
-  { id: "gateway", label: "Relayarr", iconSrc: "/admin/ui/relayarr-icon.png" },
+  { id: "gateway", label: "Relayarr", isBrand: true },
 ];
 
 export function StatusPage({ onNavigate, onOpenService, onTestTitle }: {
@@ -124,7 +125,11 @@ export function StatusPage({ onNavigate, onOpenService, onTestTitle }: {
                   className="flex w-full items-center justify-between gap-2 rounded-lg border bg-muted/25 px-2.5 py-2 text-xs font-medium transition-colors hover:bg-muted sm:w-auto sm:justify-start sm:gap-1.5 sm:rounded-full sm:bg-transparent sm:px-2.5 sm:py-1"
                 >
                   <span className="flex min-w-0 items-center gap-1.5">
-                    {p.iconSrc && <img src={p.iconSrc} alt="" className="size-3.5 shrink-0 rounded-[3px]" />}
+                    {"isBrand" in p && p.isBrand ? (
+                      <RelayarrLogo className="size-3.5" />
+                    ) : p.iconSrc ? (
+                      <img src={p.iconSrc} alt="" className="size-3.5 shrink-0 rounded-[3px]" />
+                    ) : null}
                     <span className="truncate">{p.label}</span>
                   </span>
                   {p.loading ? (

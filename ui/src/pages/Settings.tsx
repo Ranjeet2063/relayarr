@@ -477,16 +477,30 @@ export function SettingsPage({ initialSection, initialService, initialAdminTab, 
           {section === "services" && (
             <>
               <div className="flex max-w-full flex-wrap gap-1 sm:flex-nowrap sm:overflow-x-auto sm:overflow-y-hidden sm:[touch-action:pan-x]" role="tablist" aria-label="Services">
-                {SERVICE_TABS.map((s) => (
-                  <Button key={s.id} type="button" variant={service === s.id ? "default" : "outline"} size="sm" className="shrink-0 gap-2" aria-pressed={service === s.id} onClick={() => goService(s.id)}>
-                    {"iconSrc" in s && s.iconSrc ? (
-                      <img src={s.iconSrc} alt="" className="size-4 shrink-0 rounded-[3px]" />
-                    ) : (
-                      <s.icon className="size-4 shrink-0" />
-                    )}
-                    {s.label}
-                  </Button>
-                ))}
+                {SERVICE_TABS.map((s) => {
+                  const active = service === s.id;
+                  return (
+                    <Button
+                      key={s.id}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className={cn(
+                        "shrink-0 gap-2 transition-colors",
+                        active && "border-primary/60 bg-primary/10 text-foreground ring-1 ring-primary/25 hover:bg-primary/15 dark:bg-primary/15 dark:hover:bg-primary/20"
+                      )}
+                      aria-pressed={active}
+                      onClick={() => goService(s.id)}
+                    >
+                      {"iconSrc" in s && s.iconSrc ? (
+                        <img src={s.iconSrc} alt="" className="size-4 shrink-0 rounded-[3px]" />
+                      ) : (
+                        <s.icon className="size-4 shrink-0" />
+                      )}
+                      {s.label}
+                    </Button>
+                  );
+                })}
               </div>
               {service === "seerr" && <SeerrSection view={view} onSaved={load} />}
               {isService && (

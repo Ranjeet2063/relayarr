@@ -7,12 +7,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api } from "@/api";
+import { RelayarrLogo } from "@/components/RelayarrLogo";
 import { cn } from "@/lib/utils";
 
 interface GroupDef {
   id: string;
   label: string;
   iconSrc?: string;
+  isBrand?: boolean;
   icon?: LucideIcon;
   section?: string;
 }
@@ -23,7 +25,7 @@ const GROUPS: GroupDef[] = [
   { id: "sonarr", label: "Sonarr", iconSrc: "/admin/ui/icons/sonarr.ico", section: "sonarr" },
   { id: "tautulli", label: "Tautulli", iconSrc: "/admin/ui/icons/tautulli.ico", section: "tautulli" },
   { id: "tmdb", label: "TMDB", iconSrc: "/admin/ui/icons/tmdb.ico", section: "tmdb" },
-  { id: "gateway", label: "Relayarr", iconSrc: "/admin/ui/relayarr-icon.png" },
+  { id: "gateway", label: "Relayarr", isBrand: true },
 ];
 
 const FALLBACK_GROUP: Array<[string, string]> = [
@@ -195,7 +197,9 @@ export function SetupCheckPanel({ onJump }: { onJump?: (section: string) => void
                       onClick={() => setOpen((o) => ({ ...o, [def.id]: !o[def.id] }))}
                       className="h-auto min-w-0 flex-1 justify-start gap-3 px-4 py-3 whitespace-normal hover:bg-transparent"
                     >
-                      {def.iconSrc ? (
+                      {def.isBrand ? (
+                        <RelayarrLogo className="size-5" />
+                      ) : def.iconSrc ? (
                         <img src={def.iconSrc} alt="" className="size-5 shrink-0 rounded-[4px]" />
                       ) : def.icon ? (
                         <def.icon className="size-5 shrink-0 text-muted-foreground" />

@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.3
+
+- **Mobile dialog & viewport fixes:** Switched all modals to dynamic viewport height (`100dvh`) with internal scrolling so mobile browser toolbars and keyboards never push dialogs off-screen; pinned the **Cancel / Save rule** footer with iOS safe-area padding on the New/Edit Rule dialog; made condition inputs, search boxes, and popovers responsive on narrow mobile screens; added `viewport-fit=cover` and `overflow-x: clip` to prevent horizontal drift.
+
 ## v0.1.2
 
 - **Live hot-reload on settings save:** Saving service URLs/keys, allowed root folders, SMTP, or OIDC settings now atomically hot-reloads the live gateway in-process — no more "Restart required" banner or "Restart gateway" button.

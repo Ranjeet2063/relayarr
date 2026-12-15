@@ -254,7 +254,7 @@ function MultiSearchEditor({ values, onChange, fetcher, staticOptions, placehold
         <PopoverTrigger asChild>
           <Button type="button" variant="outline" size="sm"><Plus className="size-3.5" />{placeholder}</Button>
         </PopoverTrigger>
-        <PopoverContent className="w-80 p-0" align="start">
+        <PopoverContent className="w-[min(20rem,calc(100vw-2rem))] p-0" align="start">
           <Command shouldFilter={!fetcher}>
             <CommandInput placeholder="Type to search…" value={input} onValueChange={setInput} />
             <CommandList>
@@ -512,7 +512,9 @@ function RuleForm({ service, profiles, rootFolders, initialRule, appendPriority,
   const canSubmit = Boolean(name.trim()) && (actionType === "keep_default" || Boolean(profileId)) && !busy;
 
   return (
-    <form onSubmit={submit}><FieldGroup>
+    <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4">
+      <FieldGroup>
       {!isEdit && TEMPLATES[service].length > 0 && (
         <div className="flex flex-col gap-2 border-b pb-4">
           <div className="flex items-center justify-between gap-2">
@@ -543,7 +545,7 @@ function RuleForm({ service, profiles, rootFolders, initialRule, appendPriority,
                       </div>
                     </button>
                   </HoverCardTrigger>
-                  <HoverCardContent align="start" className="w-80">
+                  <HoverCardContent align="start" className="w-[min(20rem,calc(100vw-2rem))]">
                     <div className="flex flex-col gap-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-sm font-semibold">{tpl.name}</span>
@@ -641,11 +643,11 @@ function RuleForm({ service, profiles, rootFolders, initialRule, appendPriority,
         {conds.map((c, i) => (
           <div key={i} className="flex flex-wrap items-center gap-2">
             <Select value={c.field} onValueChange={(v) => setConds(conds.map((x, j) => j === i ? { field: v, op: opsForField(v, fields[v])[0], value: "" } : x))}>
-              <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-full sm:w-44"><SelectValue /></SelectTrigger>
               <SelectContent>{Object.keys(fields).map((f) => <SelectItem key={f} value={f}>{fieldLabel(f)}</SelectItem>)}</SelectContent>
             </Select>
             <Select value={c.op} onValueChange={(v) => setConds(conds.map((x, j) => j === i ? { ...x, op: v, value: "" } : x))}>
-              <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-full sm:w-44"><SelectValue /></SelectTrigger>
               <SelectContent>{opsForField(c.field, fields[c.field]).map((op) => <SelectItem key={op} value={op}>{OP_LABELS[op] || op}</SelectItem>)}</SelectContent>
             </Select>
             <ConditionValue service={service} cond={c} onChange={(v) => setConds(conds.map((x, j) => j === i ? { ...x, value: v } : x))} />
@@ -667,9 +669,9 @@ function RuleForm({ service, profiles, rootFolders, initialRule, appendPriority,
             onSelectHit={(h) => { setTestHit(h); setTestId(String(h.id)); }}
             fetcher={service === "radarr" ? api.searchMovie : api.searchSeries}
             placeholder={service === "radarr" ? "Search movies…" : "Search series…"}
-            className="w-60"
+            className="w-full sm:w-60"
           />
-          <Input className="w-28" type="number" placeholder={service === "radarr" ? "TMDB id" : "TVDB id"} value={testId} onChange={(e) => { setTestId(e.target.value); setTestHit(null); }} />
+          <Input className="w-32 sm:w-28" type="number" placeholder={service === "radarr" ? "TMDB id" : "TVDB id"} value={testId} onChange={(e) => { setTestId(e.target.value); setTestHit(null); }} />
           <Button type="button" variant="secondary" size="sm" onClick={runDraftTest} disabled={testBusy}>
             <Play className="size-3.5" /> {testBusy ? "Testing…" : "Test draft"}
           </Button>
@@ -679,7 +681,7 @@ function RuleForm({ service, profiles, rootFolders, initialRule, appendPriority,
             <div className="flex flex-wrap items-center gap-2">
               <strong>{testRes.title}</strong>
               {testRes.rules_trace?.[0]?.matched ? (
-                <Badge className="gap-1"><Check className="size-3" />Would match</Badge>
+                <Badge variant="outline" className="gap-1 border-emerald-500/35 bg-emerald-500/15 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300"><Check className="size-3" />Would match</Badge>
               ) : (
                 <Badge variant="secondary">Would not match</Badge>
               )}
@@ -694,11 +696,13 @@ function RuleForm({ service, profiles, rootFolders, initialRule, appendPriority,
         )}
       </div>
 
-      <div className="flex justify-end gap-2">
+      </FieldGroup>
+      </div>
+      <div className="flex shrink-0 items-center justify-end gap-2 border-t bg-muted/40 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
         <Button type="submit" disabled={!canSubmit}>{isEdit ? "Save changes" : "Save rule"}</Button>
       </div>
-      </FieldGroup></form>
+    </form>
   );
 }
 
@@ -957,10 +961,10 @@ function RulesPanel({ service, initialPreviewId, onCountChange }: { service: "ra
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent
-          className="max-h-[90vh] overflow-y-auto sm:max-w-3xl"
+          className="flex max-h-[calc(100dvh-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-h-[90dvh] sm:max-w-3xl"
           onOpenAutoFocus={(e) => e.preventDefault()}
         >
-          <DialogHeader>
+          <DialogHeader className="shrink-0 border-b px-4 py-3.5 pr-12">
             <DialogTitle>{editing ? "Edit rule" : "New rule"}</DialogTitle>
             <DialogDescription>
               Evaluated in list order; changes apply immediately.

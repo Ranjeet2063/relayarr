@@ -72,7 +72,7 @@ You have full control: inspect status, setup, audit log, settings, profiles and 
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) { setGeneratedKey(""); setGeneratedFp(""); } onOpenChange(v); }}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>MCP server</DialogTitle>
           <DialogDescription>

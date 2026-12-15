@@ -490,7 +490,7 @@ export function NotificationsSection({ view, onSaved }: { view: any; onSaved: ()
 
       {/* SMTP modal */}
       <Dialog open={editing === "smtp"} onOpenChange={(o) => { if (!o) setEditing(null); }}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Email (SMTP)</DialogTitle>
             <DialogDescription>Configure SMTP delivery for email alerts. Changes apply immediately.</DialogDescription>

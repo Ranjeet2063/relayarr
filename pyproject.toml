@@ -9,7 +9,7 @@ description = "Selective quality-upgrade and API security gateway between Seerr 
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.12"
-dependencies = ["httpx==0.28.1", "starlette==1.9.0", "uvicorn==0.54.0", "PyJWT[crypto]==2.10.1", "mcp==1.30.0"]
+dependencies = ["httpx==0.28.1", "starlette==1.9.0", "uvicorn==0.54.0", "PyJWT[crypto]==2.15.1", "mcp==1.30.0"]
 
 [project.optional-dependencies]
 test = ["pytest==9.1.1", "pytest-asyncio==1.4.0"]

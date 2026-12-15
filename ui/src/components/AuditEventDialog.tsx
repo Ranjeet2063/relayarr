@@ -230,14 +230,14 @@ export function AuditEventDialog({
               <dt className="text-muted-foreground">Quality decision</dt>
               <dd className="flex flex-wrap items-center gap-1.5">
                 {event.upgraded ? (
-                  <Badge className="gap-1 text-[11px]">
+                  <Badge variant="outline" className="gap-1 border-emerald-500/35 bg-emerald-500/15 text-[11px] text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
                     <ArrowUpRight className="size-3" />
                     {event.profile_submitted ? `${event.profile_submitted} → ` : ""}
                     {event.profile_applied || "Upgraded"}
                   </Badge>
                 ) : (
-                  <Badge variant="secondary" className="text-[11px]">
-                    Kept {event.profile_applied || event.profile_submitted}
+                  <Badge variant="outline" className="border-sky-500/35 bg-sky-500/15 text-[11px] text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
+                    {event.profile_applied || event.profile_submitted}
                   </Badge>
                 )}
                 {event.rule_name && <span className="text-muted-foreground">via {event.rule_name}</span>}

@@ -518,6 +518,8 @@ def create_gateway_app(config: GatewayRuntime):
                     use_tls=_env.get('RELAYARR_SMTP_STARTTLS', 'true').lower() not in ('false', '0', 'no'),
                 ), settings_store=cfg.service_settings)
             notifier_ref[0] = notifier
+            from starlette.responses import RedirectResponse
+            inner.add_route('/', lambda _r: RedirectResponse('/admin/ui/', status_code=302), methods=['GET', 'HEAD'])
             inner.mount('/admin', create_admin_app(cfg, cfg.admin, audit, notifier, rules_store,
                                                    settings_store=cfg.service_settings,
                                                    action_policy=action_policy,

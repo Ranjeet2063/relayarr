@@ -1530,6 +1530,56 @@ def create_admin_app(runtime, cfg, audit, notifier, rules_store, settings_store=
 
     _seerr_requests_cache = {"at": 0.0, "base": "", "rows": []}
     _arr_item_cache = {}
+    _profile_names_cache = {}
+    _arr_ext_profile_cache = {}
+
+    async def _profile_names(service):
+        now = time.time()
+        cached = _profile_names_cache.get(service)
+        if cached is not None and now - cached[0] < 300:
+            return cached[1]
+        base = runtime.radarr if service == "radarr" else runtime.sonarr
+        if base is None:
+            return {}
+        try:
+            async with httpx.AsyncClient(trust_env=False, timeout=5) as client:
+                r = await client.get(f"{base.upstream_url}/qualityProfile", headers={"X-Api-Key": base.backend_key})
+            if r.status_code == 200 and isinstance(r.json(), list):
+                pmap = {p["id"]: str(p["name"]) for p in r.json()
+                        if isinstance(p, dict) and type(p.get("id")) is int and p.get("name")}
+                _profile_names_cache[service] = (now, pmap)
+                return pmap
+        except Exception:
+            pass
+        return {}
+
+    async def _arr_ext_profile_id(service, ext_id):
+        key = (service, ext_id)
+        now = time.time()
+        cached = _arr_ext_profile_cache.get(key)
+        if cached is not None and now - cached[0] < 300:
+            return cached[1]
+        base = runtime.radarr if service == "radarr" else runtime.sonarr
+        if base is None:
+            return None
+        endpoint = f"{base.upstream_url}/{'movie' if service == 'radarr' else 'series'}"
+        params = {"tmdbId": ext_id} if service == "radarr" else {"tvdbId": ext_id}
+        pid = None
+        try:
+            async with httpx.AsyncClient(trust_env=False, timeout=5) as client:
+                r = await client.get(endpoint, params=params, headers={"X-Api-Key": base.backend_key})
+            if r.status_code == 200:
+                rows = r.json()
+                if isinstance(rows, list) and rows and isinstance(rows[0], dict):
+                    raw = rows[0].get("qualityProfileId")
+                    if type(raw) is int and raw > 0:
+                        pid = raw
+        except Exception:
+            return None
+        if len(_arr_ext_profile_cache) >= 500:
+            _arr_ext_profile_cache.pop(next(iter(_arr_ext_profile_cache)))
+        _arr_ext_profile_cache[key] = (now, pid)
+        return pid
 
     async def _arr_item_details(service, item_id):
         key = (service, item_id)
@@ -1608,6 +1658,7 @@ def create_admin_app(runtime, cfg, audit, notifier, rules_store, settings_store=
                 e["arr_id"] = info["arr_id"]
 
         # Stage 2: Best-effort requester enrichment from Seerr (if configured)
+        seerr_profile_ids = {}
         cfg = _seerr_cfg()
         if cfg["configured"]:
             now = time.time()
@@ -1621,7 +1672,7 @@ def create_admin_app(runtime, cfg, audit, notifier, rules_store, settings_store=
                     rows = []
                 cache.update({"at": now, "base": cfg["url"], "rows": rows})
             if cache["rows"]:
-                for e in events:
+                for idx, e in enumerate(events):
                     req = match_seerr_request(e, cache["rows"])
                     if req:
                         by = req.get("requestedBy") if isinstance(req.get("requestedBy"), dict) else {}
@@ -1630,6 +1681,8 @@ def create_admin_app(runtime, cfg, audit, notifier, rules_store, settings_store=
                         e["seerr_url"] = cfg["url"] + "/requests"
                         if type(by.get("id")) is int:
                             e["seerr_user_url"] = cfg["url"] + f"/users/{by['id']}"
+                        if type(req.get("profileId")) is int and req["profileId"] > 0:
+                            seerr_profile_ids[idx] = req["profileId"]
                         media = req.get("media") if isinstance(req.get("media"), dict) else {}
                         if not e.get("tmdb_id") and type(media.get("tmdbId")) is int:
                             e["tmdb_id"] = media["tmdbId"]
@@ -1663,6 +1716,51 @@ def create_admin_app(runtime, cfg, audit, notifier, rules_store, settings_store=
                         e["title"] = title
                     if poster:
                         e["poster_url"] = poster
+
+        # Stage 4: Best-effort profile name resolution for non-upgraded/legacy success rows
+        profile_svcs = set()
+        ext_lookups = {}
+        for idx, e in enumerate(events):
+            if not isinstance(e, dict) or e.get("kind") != "success":
+                continue
+            svc = e.get("caller")
+            if svc not in ("radarr", "sonarr"):
+                continue
+            pa = e.get("profile_applied") or ""
+            if pa and not str(pa).startswith("#"):
+                continue
+            profile_svcs.add(svc)
+            if not pa and idx not in seerr_profile_ids:
+                ext_id = e.get("tmdb_id") if svc == "radarr" else e.get("tvdb_id")
+                if type(ext_id) is int and ext_id > 0:
+                    ext_lookups[idx] = (svc, ext_id)
+        if profile_svcs:
+            svcs_list = sorted(profile_svcs)
+            pmaps = dict(zip(svcs_list, await _asyncio.gather(*(_profile_names(s) for s in svcs_list))))
+            ext_map = {}
+            if ext_lookups:
+                unique_ext = sorted(set(ext_lookups.values()))
+                ext_pids = await _asyncio.gather(*(_arr_ext_profile_id(s, eid) for s, eid in unique_ext))
+                ext_map = dict(zip(unique_ext, ext_pids))
+            for idx, e in enumerate(events):
+                if not isinstance(e, dict) or e.get("kind") != "success":
+                    continue
+                svc = e.get("caller")
+                if svc not in pmaps:
+                    continue
+                pmap = pmaps[svc]
+                pa = str(e.get("profile_applied") or "")
+                pid = None
+                if pa.startswith("#") and pa[1:].isdigit():
+                    pid = int(pa[1:])
+                elif not pa:
+                    pid = seerr_profile_ids.get(idx)
+                    if pid is None and idx in ext_lookups:
+                        pid = ext_map.get(ext_lookups[idx])
+                if pid is not None and pid in pmap:
+                    e["profile_applied"] = pmap[pid]
+                    if not e.get("profile_submitted") or str(e.get("profile_submitted")).startswith("#"):
+                        e["profile_submitted"] = pmap[pid]
 
     async def seerr_servers(request):
         principal, err = await require(request)

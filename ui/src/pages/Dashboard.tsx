@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   CircleFadingArrowUp,
   Film,
-  FlaskConical,
   ShieldAlert,
   Sparkles,
   Tv,
@@ -94,46 +93,68 @@ export function StatusPage({ onNavigate, onOpenService, onTestTitle }: {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Compact live service health strip */}
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card px-4 py-2.5">
-        <span className="mr-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Services</span>
-        {healthPills.map((p) => (
-          <Tooltip key={p.id}>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={() => onOpenService?.(p.id)}
-                className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors hover:bg-muted"
-              >
-                {p.iconSrc && <img src={p.iconSrc} alt="" className="size-3.5 rounded-[3px]" />}
-                <span>{p.label}</span>
-                {p.loading ? (
-                  <span className="size-2 rounded-full bg-muted-foreground/40" />
-                ) : p.ok ? (
-                  <span className="size-2 rounded-full bg-success" />
-                ) : (
-                  <XCircle className="size-3.5 text-destructive" />
-                )}
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>{p.detail}</TooltipContent>
-          </Tooltip>
-        ))}
-        <span className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">
-          {failingServices.length > 0 ? (
-            <>
-              <AlertTriangle className="size-3.5 text-destructive" />
-              <span className="font-medium text-destructive">
-                {failingServices.length} service issue{failingServices.length === 1 ? "" : "s"}
-              </span>
-            </>
-          ) : (
-            <>
-              <CheckCircle2 className="size-3.5 text-success" />
-              <span>All healthy{alertsOn ? " · Alerts on" : ""}</span>
-            </>
-          )}
-        </span>
+      {/* Live service health strip — tidy 2x3 grid on mobile, compact inline bar on desktop */}
+      <div className="rounded-xl border bg-card px-3.5 py-3 sm:px-4 sm:py-2.5">
+        <div className="mb-2.5 flex items-center justify-between gap-2 sm:hidden">
+          <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Services</span>
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            {failingServices.length > 0 ? (
+              <>
+                <AlertTriangle className="size-3.5 text-destructive" />
+                <span className="font-medium text-destructive">
+                  {failingServices.length} issue{failingServices.length === 1 ? "" : "s"}
+                </span>
+              </>
+            ) : (
+              <>
+                <CheckCircle2 className="size-3.5 text-success" />
+                <span>All healthy</span>
+              </>
+            )}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+          <span className="mr-1 hidden text-xs font-medium uppercase tracking-wide text-muted-foreground sm:inline">Services</span>
+          {healthPills.map((p) => (
+            <Tooltip key={p.id}>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  onClick={() => onOpenService?.(p.id)}
+                  className="flex w-full items-center justify-between gap-2 rounded-lg border bg-muted/25 px-2.5 py-2 text-xs font-medium transition-colors hover:bg-muted sm:w-auto sm:justify-start sm:gap-1.5 sm:rounded-full sm:bg-transparent sm:px-2.5 sm:py-1"
+                >
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    {p.iconSrc && <img src={p.iconSrc} alt="" className="size-3.5 shrink-0 rounded-[3px]" />}
+                    <span className="truncate">{p.label}</span>
+                  </span>
+                  {p.loading ? (
+                    <span className="size-2 shrink-0 rounded-full bg-muted-foreground/40" />
+                  ) : p.ok ? (
+                    <span className="size-2 shrink-0 rounded-full bg-success" />
+                  ) : (
+                    <XCircle className="size-3.5 shrink-0 text-destructive" />
+                  )}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>{p.detail}</TooltipContent>
+            </Tooltip>
+          ))}
+          <span className="ml-auto hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex">
+            {failingServices.length > 0 ? (
+              <>
+                <AlertTriangle className="size-3.5 text-destructive" />
+                <span className="font-medium text-destructive">
+                  {failingServices.length} service issue{failingServices.length === 1 ? "" : "s"}
+                </span>
+              </>
+            ) : (
+              <>
+                <CheckCircle2 className="size-3.5 text-success" />
+                <span>All healthy{alertsOn ? " · Alerts on" : ""}</span>
+              </>
+            )}
+          </span>
+        </div>
       </div>
 
       {/* 4-column KPI overview */}
@@ -217,7 +238,7 @@ export function StatusPage({ onNavigate, onOpenService, onTestTitle }: {
           ) : (
             <div className="divide-y">
               {recentRequests.map((e: any, i: number) => {
-                const previewId = e.caller === "sonarr" ? e.tvdb_id : e.tmdb_id;
+                const profileName = e.profile_applied || e.profile_submitted;
                 return (
                   <div
                     key={i}
@@ -243,27 +264,17 @@ export function StatusPage({ onNavigate, onOpenService, onTestTitle }: {
                         {e.requested_by ? `${e.requested_by} · ` : ""}{fmtRelativeTs(e.ts)}
                       </p>
                     </div>
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className="flex shrink-0 flex-col items-end gap-0.5">
                       {e.upgraded ? (
-                        <div className="flex flex-col items-end gap-0.5">
-                          <Badge className="gap-1"><ArrowUpRight className="size-3" />{e.profile_applied || "Upgraded"}</Badge>
-                          {e.rule_name && <span className="text-[11px] text-muted-foreground">{e.rule_name}</span>}
-                        </div>
-                      ) : e.profile_applied ? (
-                        <Badge variant="secondary">Kept {e.profile_applied}</Badge>
+                        <Badge variant="outline" className="gap-1 border-emerald-500/35 bg-emerald-500/15 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                          <ArrowUpRight className="size-3" />{profileName || "Upgraded"}
+                        </Badge>
                       ) : (
-                        <Badge className="bg-success text-success-foreground hover:bg-success/90">OK</Badge>
+                        <Badge variant="outline" className="border-sky-500/35 bg-sky-500/15 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
+                          {profileName || "Default"}
+                        </Badge>
                       )}
-                      {onTestTitle && (e.caller === "radarr" || e.caller === "sonarr") && previewId ? (
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button type="button" variant="ghost" size="icon-xs" aria-label="Test against rules" onClick={() => onTestTitle(e.caller, previewId)}>
-                              <FlaskConical />
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>Test against rules</TooltipContent>
-                        </Tooltip>
-                      ) : null}
+                      {e.rule_name && <span className="text-[11px] text-muted-foreground">{e.rule_name}</span>}
                     </div>
                   </div>
                 );

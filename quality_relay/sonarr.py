@@ -382,6 +382,13 @@ def create_sonarr_app(settings, rules_fn=None, audit_fn=None, action_policy=None
             profiles = await backend('GET', 'qualityprofile')
             require(isinstance(profiles, list) and any(isinstance(pr, dict) and pr.get('id') == effective_profile and pr.get('name') == expected_name for pr in profiles), 503)
             _pmap = {pr['id']: str(pr.get('name') or f"#{pr['id']}") for pr in profiles if isinstance(pr, dict) and type(pr.get('id')) is int}
+        else:
+            try:
+                profiles = await backend('GET', 'qualityprofile')
+                if isinstance(profiles, list):
+                    _pmap = {pr['id']: str(pr.get('name') or f"#{pr['id']}") for pr in profiles if isinstance(pr, dict) and type(pr.get('id')) is int}
+            except Exception:
+                pass
         _diagnostic.get()['_decision_meta'] = {
             'rule_id': _hit_rule_id,
             'rule_name': _hit_rule_name,
@@ -473,6 +480,25 @@ def create_sonarr_app(settings, rules_fn=None, audit_fn=None, action_policy=None
                 if new['monitored'] != old['monitored']:
                     dest['monitored'] = new['monitored']
             updated['monitored'] = True
+            _cur_pid = fresh.get('qualityProfileId')
+            if type(_cur_pid) is int and _cur_pid > 0:
+                _pname = f"#{_cur_pid}"
+                try:
+                    _profs = await backend('GET', 'qualityprofile')
+                    if isinstance(_profs, list):
+                        for _pr in _profs:
+                            if isinstance(_pr, dict) and _pr.get('id') == _cur_pid and _pr.get('name'):
+                                _pname = str(_pr['name'])
+                                break
+                except Exception:
+                    pass
+                _diagnostic.get()['_decision_meta'] = {
+                    'rule_id': None,
+                    'rule_name': None,
+                    'profile_submitted': _pname,
+                    'profile_applied': _pname,
+                    'upgraded': False,
+                }
             async def check():
                 actual = await series(fresh['id'])
                 # Monitoring can recalculate counts without changing the

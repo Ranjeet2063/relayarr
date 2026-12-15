@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Film, FlaskConical, RefreshCw, Search, Tv, X } from "lucide-react";
+import { ArrowUpRight, Film, RefreshCw, Search, Tv, X } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api, fmtRelativeTs, fmtTs } from "@/api";
 import { AuditEventDialog, actionLabel, eventIds, formatSeasons } from "@/components/AuditEventDialog";
 
@@ -101,7 +100,7 @@ export function AuditTable({ presetKind, kindOptions, showCallerFilter = true, p
               <SelectTrigger className="w-44"><SelectValue placeholder="Status" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All statuses</SelectItem>
-                <SelectItem value="success">OK</SelectItem>
+                <SelectItem value="success">Allowed</SelectItem>
                 <SelectItem value="denied">Blocked</SelectItem>
                 <SelectItem value="auth-failed">Rejected (bad key)</SelectItem>
               </SelectContent>
@@ -152,9 +151,9 @@ export function AuditTable({ presetKind, kindOptions, showCallerFilter = true, p
         {/* Mobile stacked cards */}
         <div className="flex flex-col gap-2 md:hidden">
           {visibleEvents.map((e: any, i: number) => {
-            const { previewId } = eventIds(e);
             const ok = e.kind === "success" && e.status >= 200 && e.status < 300;
             const blocked = e.kind === "denied" || e.kind === "auth-failed";
+            const profileName = e.profile_applied || e.profile_submitted;
             return (
               <div
                 key={i}
@@ -176,9 +175,11 @@ export function AuditTable({ presetKind, kindOptions, showCallerFilter = true, p
                     <span className="font-medium leading-snug">
                       {e.title || (blocked ? actionLabel(e) : e.reason)}
                     </span>
-                    <Badge variant={ok ? "default" : "destructive"} className={ok ? "bg-success text-success-foreground shrink-0" : "shrink-0"}>
-                      {ok ? "OK" : e.status}
-                    </Badge>
+                    {!ok && (
+                      <Badge variant="destructive" className="shrink-0">
+                        {e.status}
+                      </Badge>
+                    )}
                   </div>
                   <p className="text-xs text-muted-foreground">
                     {blocked && e.title ? `${actionLabel(e)} · ` : ""}
@@ -186,16 +187,15 @@ export function AuditTable({ presetKind, kindOptions, showCallerFilter = true, p
                   </p>
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                     {e.upgraded ? (
-                      <Badge className="gap-1 text-xs"><ArrowUpRight className="size-3" />{e.profile_applied || "Upgraded"}{e.rule_name ? ` · ${e.rule_name}` : ""}</Badge>
-                    ) : e.profile_applied ? (
-                      <Badge variant="secondary" className="text-xs">Kept {e.profile_applied}</Badge>
+                      <Badge variant="outline" className="gap-1 border-emerald-500/35 bg-emerald-500/15 text-xs text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                        <ArrowUpRight className="size-3" />{profileName || "Upgraded"}{e.rule_name ? ` · ${e.rule_name}` : ""}
+                      </Badge>
+                    ) : ok ? (
+                      <Badge variant="outline" className="border-sky-500/35 bg-sky-500/15 text-xs text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
+                        {profileName || "Default"}{e.rule_name ? ` · ${e.rule_name}` : ""}
+                      </Badge>
                     ) : blocked ? (
                       <Badge variant="outline" className="border-destructive/40 text-xs text-destructive">{actionLabel(e)}</Badge>
-                    ) : null}
-                    {onTestTitle && (e.caller === "radarr" || e.caller === "sonarr") && previewId ? (
-                      <Button type="button" variant="outline" size="xs" className="ml-auto gap-1" onClick={() => onTestTitle(e.caller, previewId)}>
-                        <FlaskConical className="size-3" /> Test
-                      </Button>
                     ) : null}
                   </div>
                 </div>
@@ -211,18 +211,17 @@ export function AuditTable({ presetKind, kindOptions, showCallerFilter = true, p
               <TableHead>Time</TableHead>
               <TableHead>Requested by</TableHead>
               <TableHead>Title</TableHead>
-              <TableHead>Decision</TableHead>
-              <TableHead>Status</TableHead>
-              {onTestTitle && <TableHead className="w-10"><span className="sr-only">Test</span></TableHead>}
+              <TableHead>Profile</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {visibleEvents.map((e: any, i: number) => {
-              const { tmdbId, previewId } = eventIds(e);
+              const { tmdbId } = eventIds(e);
               const tmdbUrl = tmdbId ? `https://www.themoviedb.org/${e.caller === "sonarr" ? "tv" : "movie"}/${tmdbId}` : null;
               const typeLabel = e.caller === "radarr" ? "Movie" : e.caller === "sonarr" ? "Series" : null;
               const ok = e.kind === "success" && e.status >= 200 && e.status < 300;
               const blocked = e.kind === "denied" || e.kind === "auth-failed";
+              const profileName = e.profile_applied || e.profile_submitted;
               return (
                 <TableRow
                   key={i}
@@ -278,53 +277,30 @@ export function AuditTable({ presetKind, kindOptions, showCallerFilter = true, p
                   <TableCell>
                     {e.upgraded ? (
                       <div className="flex flex-col gap-0.5">
-                        <Badge className="w-fit gap-1">
+                        <Badge variant="outline" className="w-fit gap-1 border-emerald-500/35 bg-emerald-500/15 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
                           <ArrowUpRight className="size-3" />
-                          {e.profile_applied || "Upgraded"}
+                          {profileName || "Upgraded"}
                         </Badge>
                         {e.rule_name && <span className="text-xs text-muted-foreground">via {e.rule_name}</span>}
                       </div>
-                    ) : e.profile_applied ? (
+                    ) : ok ? (
                       <div className="flex flex-col gap-0.5">
-                        <Badge variant="secondary" className="w-fit">Kept {e.profile_applied}</Badge>
-                        <span className="text-xs text-muted-foreground">{e.rule_name ? `via ${e.rule_name}` : "No rule matched"}</span>
+                        <Badge variant="outline" className="w-fit border-sky-500/35 bg-sky-500/15 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
+                          {profileName || "Default"}
+                        </Badge>
+                        {e.rule_name && <span className="text-xs text-muted-foreground">via {e.rule_name}</span>}
                       </div>
                     ) : blocked ? (
                       <div className="flex flex-col gap-0.5">
-                        <Badge variant="outline" className="w-fit border-destructive/40 text-destructive">
-                          {e.kind === "auth-failed" ? "Auth failed" : "Policy blocked"}
+                        <Badge variant="destructive" className="w-fit">
+                          {e.kind === "auth-failed" ? `Auth failed · ${e.status}` : `Blocked · ${e.status}`}
                         </Badge>
                         <span className="text-xs text-muted-foreground">{actionLabel(e)}</span>
                       </div>
                     ) : (
-                      <span className="text-xs text-muted-foreground">—</span>
+                      <Badge variant="destructive" className="w-fit">{e.status}</Badge>
                     )}
                   </TableCell>
-                  <TableCell>
-                    <Badge variant={ok ? "default" : "destructive"} className={ok ? "bg-success text-success-foreground hover:bg-success/90" : undefined}>
-                      {ok ? "OK" : e.status}
-                    </Badge>
-                  </TableCell>
-                  {onTestTitle && (
-                    <TableCell>
-                      {(e.caller === "radarr" || e.caller === "sonarr") && previewId ? (
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              aria-label="Test against rules"
-                              onClick={() => onTestTitle(e.caller, previewId)}
-                            >
-                              <FlaskConical className="size-4" />
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>Test against current rules</TooltipContent>
-                        </Tooltip>
-                      ) : null}
-                    </TableCell>
-                  )}
                 </TableRow>
               );
             })}

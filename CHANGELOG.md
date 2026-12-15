@@ -3,7 +3,9 @@
 ## v0.1.2
 
 - **Live hot-reload on settings save:** Saving service URLs/keys, allowed root folders, SMTP, or OIDC settings now atomically hot-reloads the live gateway in-process — no more "Restart required" banner or "Restart gateway" button.
-- **Documentation & README polish:** Simplified Mermaid architecture diagram for clean GitHub rendering and added explicit default-deny RFC1918 DMZ firewall guidance for isolating Seerr.
+- **Dashboard & Activity polish:** Upgraded profile pills are now green, unchanged requests display the requested profile name in a blue pill (including automatic profile backfill for existing Radarr/Sonarr requests), removed inline Test buttons from Recent requests and Activity rows, and reformatted the Dashboard service health strip into a clean 2-column grid on mobile.
+- **Root redirect & build speed:** Visiting `/` now redirects straight to `/admin/ui/` when the Admin UI is enabled, and the multi-arch container build compiles the UI natively via `--platform=$BUILDPLATFORM`.
+- **Documentation & DMZ hardening:** Simplified Mermaid architecture diagram for clean GitHub rendering, added explicit default-deny RFC1918 DMZ firewall guidance for Seerr, and added Plex read-only (`:ro`) media mount hardening guidance.
 
 ## v0.1.1
 

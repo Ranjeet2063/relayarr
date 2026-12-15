@@ -1,7 +1,7 @@
 """Application version and build revision metadata."""
 import os
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 
 
 def get_revision() -> str:

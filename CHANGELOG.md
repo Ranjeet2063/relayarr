@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.2
+
+- **Live hot-reload on settings save:** Saving service URLs/keys, allowed root folders, SMTP, or OIDC settings now atomically hot-reloads the live gateway in-process — no more "Restart required" banner or "Restart gateway" button.
+- **Documentation & README polish:** Simplified Mermaid architecture diagram for clean GitHub rendering and added explicit default-deny RFC1918 DMZ firewall guidance for isolating Seerr.
+
 ## v0.1.1
 
 - **Zero-config first-run setup:** Relayarr now auto-detects a fresh install, automatically generates and persists the Seerr caller key, and prompts you to create your admin password right in the browser (`POST /admin/api/auth/setup`, permanently locked once completed) — zero required password or key env vars.

@@ -603,7 +603,7 @@ class _UiCacheMiddleware:
         await self.app(scope, receive, send_with_cache)
 
 
-def create_admin_app(runtime, cfg, audit, notifier, rules_store, settings_store=None, action_policy=None):
+def create_admin_app(runtime, cfg, audit, notifier, rules_store, settings_store=None, action_policy=None, reload_fn=None):
     from .actions import ACTION_CATALOG, ActionPolicy
     _actions = action_policy or ActionPolicy(settings_store)
     async def require(request):
@@ -1354,6 +1354,7 @@ def create_admin_app(runtime, cfg, audit, notifier, rules_store, settings_store=
         return JSONResponse(_settings_view(request))
 
     async def settings_put(request):
+        nonlocal runtime, cfg
         principal, err = await require(request)
         if err: return err
         if settings_store is None:
@@ -1367,8 +1368,22 @@ def create_admin_app(runtime, cfg, audit, notifier, rules_store, settings_store=
             return JSONResponse({"error": str(exc)[:300]}, status_code=400)
         if audit:
             audit.record("admin-settings", "/admin/api/settings", "PUT", principal, "", "settings saved", 200)
+        reloaded = False
+        if reload_fn is not None:
+            try:
+                new_rt = reload_fn()
+                if new_rt is not None:
+                    reloaded = True
+                    runtime = new_rt
+                    if new_rt.admin is not None:
+                        cfg = new_rt.admin
+            except Exception:
+                reloaded = False
         view = _settings_view(request)
-        return JSONResponse({"ok": True, "restart_required": view["restart_pending"], "settings": view})
+        if reloaded:
+            view["restart_pending"] = False
+        return JSONResponse({"ok": True, "restart_required": False if reloaded else view["restart_pending"],
+                             "reloaded": reloaded, "settings": view})
 
     async def change_password(request):
         principal, err = await require(request)

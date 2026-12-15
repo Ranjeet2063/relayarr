@@ -94,7 +94,7 @@ export function AuthSettingsSection({ view, onSaved }: { view: any; onSaved: () 
           oidc_allowed_groups: oidc.allowed_groups.trim() || null,
         },
       });
-      toast.success("OIDC saved — restart gateway to apply");
+      toast.success("OIDC saved");
       onSaved();
     } catch (err) {
       toast.error(String(err));
@@ -117,7 +117,7 @@ export function AuthSettingsSection({ view, onSaved }: { view: any; onSaved: () 
         },
       });
       setDisableOpen(false);
-      toast.success("OIDC disabled — restart gateway to apply");
+      toast.success("OIDC disabled");
       onSaved();
     } catch (err) {
       toast.error(String(err));
@@ -423,8 +423,8 @@ export function AuthSettingsSection({ view, onSaved }: { view: any; onSaved: () 
             <DialogTitle>Disable OIDC sign-in?</DialogTitle>
             <DialogDescription>
               {admin.password_set
-                ? "OIDC settings will be cleared after restarting the gateway. Local password sign-in remains active."
-                : "Warning: no local password is set. Ensure you have another way to sign in before restarting."}
+                ? "OIDC settings will be cleared immediately. Local password sign-in remains active."
+                : "Warning: no local password is set. Set a local password first so you don't lock yourself out."}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

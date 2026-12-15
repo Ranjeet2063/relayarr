@@ -39,7 +39,7 @@ Follow this exact process — do NOT skip straight to generic configs or guess m
 ### Phase 4 — Configure & verify isolation
 Walk me through:
 1. Opening `/admin/ui/`, creating the admin password on the first-run screen, and (if using OIDC) configuring **Settings → Admin → Auth & OIDC** with **Allowed users** or **Allowed groups** set.
-2. Connecting Radarr, Sonarr, TMDB, and (optionally) Tautulli in **Settings → Services**, selecting allowed root folders, and restarting the gateway.
+2. Connecting Radarr, Sonarr, TMDB, and (optionally) Tautulli in **Settings → Services**, selecting allowed root folders, and saving (changes hot-reload live with no restart).
 3. Connecting Seerr under **Settings → Services → Seerr** and running **Auto-configure** (so Seerr gets Relayarr's separate caller key and never holds real *arr keys).
 4. Enabling the firewall deny rules blocking direct Seerr → 7878/8989/8181.
 5. Verifying end-to-end:

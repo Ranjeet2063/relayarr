@@ -265,7 +265,7 @@ async def test_setup_mode_boots_with_only_state_dir_and_admin_password(tmp_path)
         st = await client.get('/admin/api/status')
         assert st.status_code == 200
         body = st.json()
-        assert body['version'] == '0.1.1'
+        assert body['version'] == '0.1.2'
         assert body['configured_services'] == {'radarr': False, 'sonarr': False, 'tautulli': False, 'tmdb': False}
         chk = await client.get('/admin/api/setup-check')
         assert chk.status_code == 200
@@ -343,3 +343,31 @@ async def test_zero_env_first_run_auto_setup(tmp_path):
     cfg2 = load_gateway_runtime(env)
     assert cfg2.admin.setup_required is False and cfg2.admin.password_enabled is True
     assert cfg2.seerr_key == cfg.seerr_key
+
+
+async def test_settings_save_hot_reloads_adapters_without_restart(tmp_path):
+    """Saving service URLs/keys/roots hot-swaps the live gateway immediately (no restart required)."""
+    import httpx
+    from quality_relay.gateway_runtime import create_gateway_app, load_gateway_runtime
+
+    env = {'RELAYARR_STATE_DIR': str(tmp_path / 'data')}
+    cfg = load_gateway_runtime(env)
+    app = create_gateway_app(cfg)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://gw') as client:
+        assert (await client.post('/admin/api/auth/setup', json={'password': 'hot-reload-password'})).status_code == 200
+        # Before configuring Sonarr, /sonarr returns 503 (unmounted)
+        assert (await client.get('/sonarr/api/v3/system/status')).status_code == 503
+        # Save Sonarr config via PUT /admin/api/settings -> hot-reloads immediately!
+        r = await client.put('/admin/api/settings', json={
+            'services': {'sonarr': {'url': 'http://sonarr:8989/api/v3', 'backend_key': 'b' * 40}},
+            'roots': {'sonarr': ['/media/tv']},
+        })
+        assert r.status_code == 200
+        data = r.json()
+        assert data['reloaded'] is True
+        assert data['restart_required'] is False
+        assert data['settings']['restart_pending'] is False
+        # Without restarting the app, /sonarr is now mounted (returns 401 for missing caller key instead of 503!)
+        assert (await client.get('/sonarr/api/v3/system/status')).status_code == 401
+        st = (await client.get('/admin/api/status')).json()
+        assert st['configured_services']['sonarr'] is True

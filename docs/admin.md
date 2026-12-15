@@ -20,8 +20,8 @@ Relayarr ships with a built-in React Admin UI at `/admin/ui/` and Admin API at `
 1. Create a public PKCE OIDC client in your IdP (Pocket ID, Authentik, Keycloak, Google, Microsoft, Okta, Auth0, or generic OIDC) with redirect URI `<your-relayarr-url>/admin/ui/`.
 2. Open **Settings → Admin → Auth & OIDC**, pick your provider preset, enter the **Issuer URL**, **Client ID**, and **Audience** (usually identical to Client ID).
 3. **Important:** Set **Allowed users** (`RELAYARR_OIDC_ALLOWED_USERS`) and/or **Allowed groups** (`RELAYARR_OIDC_ALLOWED_GROUPS`) unless your IdP itself restricts which users can authenticate to this client. See [`SECURITY.md`](../SECURITY.md#oidc-access-control-trust-model).
-4. Save and click **Restart gateway**.
+4. Click **Save** — OIDC settings hot-reload live immediately.
 
-## Settings Persistence & Restart
+## Settings Persistence & Live Reload
 
-Settings edited in the UI are saved to `state/settings.json` (`0600`, masked to fingerprints in API responses) and override env defaults at startup. Leaving a key field blank keeps the saved key; saving a service URL/key or OIDC change surfaces a **Restart gateway** prompt in the header (or restart the container manually).
+Settings edited in the UI are saved to `state/settings.json` (`0600`, masked to fingerprints in API responses) and override env defaults at startup. Leaving a key field blank keeps the saved key; saving any service URL/key, root folder, SMTP, or OIDC change hot-reloads the live gateway immediately with no restart required.

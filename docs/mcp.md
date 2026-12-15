@@ -47,11 +47,10 @@ then verify it works by calling relayarr_status and relayarr_setup_check
 and telling me the result and how many tools you can see.
 
 You have full control: inspect status, setup, audit log, jobs, settings,
-profiles and search TMDB/library; change settings (save returns
-restart_required — follow with relayarr_restart_gateway),
-create/update/replace/delete rules and preview them, restart the
-gateway, change the admin password, and send test email. Ask me before
-destructive changes (restart, password change, rule deletes).
+profiles and search TMDB/library; change settings (applied live
+automatically), create/update/replace/delete rules and preview them,
+change the admin password, and send test notifications. Ask me before
+destructive changes (password change, rule deletes, gateway restarts).
 ```
 
 ### OpenCode
@@ -147,9 +146,8 @@ Read-only: `relayarr_status`, `relayarr_setup_check`, `relayarr_audit`,
 `relayarr_preview`, `relayarr_profiles`, `relayarr_search_*` (TMDB
 person/company, Sonarr series, Radarr movie), `relayarr_notify_test`.
 
-Changes: `relayarr_settings_save` (validated patch; returns
-`restart_required` — follow with `relayarr_restart_gateway`),
-`relayarr_rule_create`, `relayarr_rule_update`,
+Changes: `relayarr_settings_save` (validated patch; hot-reloads live
+automatically), `relayarr_rule_create`, `relayarr_rule_update`,
 `relayarr_rules_replace`, `relayarr_change_password`,
 `relayarr_api_key_create` (returns the plaintext key once),
 `relayarr_api_key_rotate` (by id; old key dies immediately),

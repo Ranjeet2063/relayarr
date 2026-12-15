@@ -68,7 +68,7 @@ Authentication: send header \`Authorization: Bearer <ADMIN_KEY>\` on every reque
 
 Add it to your MCP configuration in whatever format your client uses, then verify it works by calling relayarr_status and relayarr_setup_check and telling me the result and how many tools you can see. Once verified, roll this key by calling relayarr_api_key_rotate_current and give me the new key so I can update my config/env for future sessions (the old key stops working immediately) — never echo keys back to me beyond that single handoff.
 
-You have full control: inspect status, setup, audit log, settings, profiles and search TMDB/library; change settings (save returns restart_required — follow with relayarr_restart_gateway), create/update/replace/delete rules and preview them, restart the gateway, change the admin password, and send test email. Ask me before destructive changes (restart, password change, rule deletes).`.replaceAll("<ADMIN_KEY>", generatedKey || "<ADMIN_KEY>");
+You have full control: inspect status, setup, audit log, settings, profiles and search TMDB/library; change settings (applied live automatically), create/update/replace/delete rules and preview them, change the admin password, and send test notifications. Ask me before destructive changes (password change, rule deletes, gateway restarts).`.replaceAll("<ADMIN_KEY>", generatedKey || "<ADMIN_KEY>");
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) { setGeneratedKey(""); setGeneratedFp(""); } onOpenChange(v); }}>

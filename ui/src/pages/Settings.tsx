@@ -139,7 +139,7 @@ function ServiceCard({ name, view, savedRoots, effectiveRoots, onSaved }: {
       if (isArrService && foldersLoaded) patch.roots = { [name]: selected };
       await api.saveSettings(patch);
       setKey("");
-      toast.success("Saved — restart gateway to apply");
+      toast.success("Saved");
       onSaved();
     } catch (e) {
       toast.error(String(e));
@@ -414,8 +414,7 @@ const ADMIN_TABS = [
   { id: "oidc", label: "Auth & OIDC", icon: ShieldCheck },
 ];
 
-export function SettingsPage({ onPendingChange, initialSection, initialService, initialAdminTab, onRouteChange }: {
-  onPendingChange?: (pending: boolean) => void;
+export function SettingsPage({ initialSection, initialService, initialAdminTab, onRouteChange }: {
   initialSection?: string;
   initialService?: string;
   initialAdminTab?: string;
@@ -440,7 +439,6 @@ export function SettingsPage({ onPendingChange, initialSection, initialService, 
     try {
       const v = await api.settings();
       setView(v);
-      onPendingChange?.(!!v.restart_pending);
       setError(null);
     } catch (e) {
       setError(String(e));

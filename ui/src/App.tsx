@@ -1,11 +1,8 @@
 import { Component, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ThemeProvider } from "next-themes";
-import { Activity, CircleFadingArrowUp, LayoutDashboard, RefreshCw, Search, Settings2 } from "lucide-react";
-import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
+import { Activity, CircleFadingArrowUp, LayoutDashboard, Search, Settings2 } from "lucide-react";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
 import {
   Sidebar,
@@ -218,52 +215,8 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
   const [bootError, setBootError] = useState<string | null>(null);
-  const [pendingRestart, setPendingRestart] = useState(false);
   const [mcpOpen, setMcpOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
-  const [restartOpen, setRestartOpen] = useState(false);
-  const [restarting, setRestarting] = useState(false);
-
-  async function refreshPending() {
-    try {
-      const v = await api.settings();
-      setPendingRestart(!!v.restart_pending);
-    } catch {
-      /* not authenticated yet / transient */
-    }
-  }
-
-  useEffect(() => {
-    if (session?.authenticated) refreshPending();
-  }, [session?.authenticated, tab]);
-
-  async function doRestart() {
-    setRestartOpen(false);
-    setRestarting(true);
-    try {
-      await api.restart();
-      toast.info("Gateway restarting…");
-    } catch {
-      /* connection drops during restart — expected */
-    }
-    for (let i = 0; i < 30; i++) {
-      await new Promise((r) => setTimeout(r, 2000));
-      try {
-        const s = await api.session();
-        if (s.methods) {
-          setRestarting(false);
-          toast.success("Gateway is back up");
-          await refreshPending();
-          refresh();
-          return;
-        }
-      } catch {
-        /* still restarting */
-      }
-    }
-    setRestarting(false);
-    toast.error("Gateway did not come back within 60s — check container logs");
-  }
 
   async function refresh() {
     try {
@@ -396,14 +349,6 @@ export default function App() {
               <span className="hidden sm:inline">Search…</span>
               <kbd className="hidden rounded border bg-muted px-1.5 py-0.5 font-mono text-[10px] sm:inline">⌘K</kbd>
             </Button>
-            {pendingRestart && (
-              <>
-                <Badge variant="outline" className="border-warning/40 bg-warning/15 text-warning">Restart required</Badge>
-                <Button size="sm" variant="outline" onClick={() => setRestartOpen(true)} disabled={restarting}>
-                  <RefreshCw className="size-3.5" />{restarting ? "Restarting…" : "Restart gateway"}
-                </Button>
-              </>
-            )}
           </div>
         </header>
         <main className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-6">
@@ -443,7 +388,6 @@ export default function App() {
             )}
             {tab === "settings" && (
               <SettingsPage
-                onPendingChange={setPendingRestart}
                 initialSection={route.section}
                 initialService={route.service}
                 initialAdminTab={route.adminTab}
@@ -480,20 +424,6 @@ export default function App() {
       <Toaster richColors position="bottom-right" mobileOffset={{ left: 16, right: 16, bottom: 16 }} />
     </SidebarProvider>
     </TooltipProvider>
-    <Dialog open={restartOpen} onOpenChange={setRestartOpen}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Restart gateway?</DialogTitle>
-          <DialogDescription>
-            Restart the gateway (~2s) to apply saved settings. Incoming requests will pause briefly.
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => setRestartOpen(false)}>Cancel</Button>
-          <Button onClick={doRestart}>Restart now</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
     </ThemeProvider>
   );
 }

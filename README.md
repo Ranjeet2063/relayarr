@@ -164,7 +164,7 @@ docker compose up -d
 
 1. Open **`http://<your-host-ip>:8787/admin/ui/`** (or your reverse-proxy HTTPS URL if using one).
 2. On the **first-run setup screen**, create your admin password — Relayarr automatically generates and saves a 48-character caller key for Seerr behind the scenes.
-3. Go to **Settings → Services** and configure **Radarr**, **Sonarr**, **TMDB**, and *(optionally)* **Tautulli** (private LAN IPs, internal Docker service names, or HTTPS URLs all work) — choose your allowed root folders, save, and click **Restart gateway** in the banner.
+3. Go to **Settings → Services** and configure **Radarr**, **Sonarr**, **TMDB**, and *(optionally)* **Tautulli** (private LAN IPs, internal Docker service names, or HTTPS URLs all work) — choose your allowed root folders and save. All changes hot-reload live without restarting.
 4. Go to **Settings → Services → Seerr**, enter your Seerr URL & API key, and click **Auto-configure** (or copy the generated proxy URLs and caller key into Seerr manually).
 5. Lock down Seerr with a **default-deny local LAN firewall policy** (block all RFC1918 traffic from Seerr, allowing only Relayarr `:8787`/`:443`, your media server port if local, and DNS).
 6. *(Optional)* Create upgrade rules under **Upgrade rules** (or start from `Top IMDb`, `Top TMDB`, `Top IMDb + TMDB`, `New Releases`, or `New Series`) — changes apply live with zero restarts.

@@ -182,7 +182,7 @@ export function NotificationsSection({ view, onSaved }: { view: any; onSaved: ()
     try {
       if (clear) {
         await api.saveSettings({ smtp: { host: null, username: null, password: null, from: null, to: null } });
-        toast.success("SMTP cleared — restart gateway to apply");
+        toast.success("SMTP cleared");
       } else {
         const to = smtp.to.split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
         await api.saveSettings({
@@ -196,7 +196,7 @@ export function NotificationsSection({ view, onSaved }: { view: any; onSaved: ()
             starttls: smtp.starttls,
           },
         });
-        toast.success("SMTP saved — restart gateway to apply");
+        toast.success("SMTP saved");
       }
       setEditing(null);
       onSaved();
@@ -493,7 +493,7 @@ export function NotificationsSection({ view, onSaved }: { view: any; onSaved: ()
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Email (SMTP)</DialogTitle>
-            <DialogDescription>SMTP changes take effect after restarting the gateway.</DialogDescription>
+            <DialogDescription>Configure SMTP delivery for email alerts. Changes apply immediately.</DialogDescription>
           </DialogHeader>
           <FieldGroup className="grid gap-3 sm:grid-cols-2">
             <Field>

@@ -372,8 +372,29 @@ def load_gateway_runtime(env):
         raise ValueError('Invalid combined gateway configuration') from None
 
 
+class _ReloadableGateway:
+    """Thin ASGI wrapper that atomically hot-swaps the composed gateway on settings save."""
+
+    def __init__(self, initial_app):
+        self._app = initial_app
+
+    def swap(self, new_app):
+        self._app = new_app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get('type') == 'lifespan':
+            while True:
+                msg = await receive()
+                if msg['type'] == 'lifespan.startup':
+                    await send({'type': 'lifespan.startup.complete'})
+                elif msg['type'] == 'lifespan.shutdown':
+                    await send({'type': 'lifespan.shutdown.complete'})
+                    return
+        await self._app(scope, receive, send)
+
+
 def create_gateway_app(config: GatewayRuntime):
-    """Build all three real adapters. No network."""
+    """Build all three real adapters wrapped in a live-reloadable ASGI delegate. No network."""
     from .gateway import compose_gateway
     from .radarr_security import create_radarr_gateway
     from .sonarr import create_sonarr_app
@@ -381,6 +402,8 @@ def create_gateway_app(config: GatewayRuntime):
 
     from pathlib import Path as _Path
     from .rules import RulesStore, evaluate as _evaluate_rules
+    from .actions import ActionPolicy
+
     _base_dir = (
         config.state_dir
         or (config.sonarr.state_path.parent if config.sonarr else None)
@@ -389,120 +412,134 @@ def create_gateway_app(config: GatewayRuntime):
     )
     _rules_path = _Path(config.env['RELAYARR_RULES_FILE']) if config.env.get('RELAYARR_RULES_FILE') else _base_dir / 'rules.json'
     rules_store = RulesStore(_rules_path)
-    classifier = (
-        MetadataClassifier(config.policy_path, config.radarr.upstream_url,
-                           config.radarr.backend_key, config.tmdb_key,
-                           upstream_host=config.radarr.upstream_host,
-                           tmdb_base_url=getattr(config, 'tmdb_base_url', 'https://api.themoviedb.org/3'),
-                           rules_provider=lambda: rules_store.get('radarr'))
-        if config.radarr is not None and config.tmdb_key else None
-    )
-
-    def _sonarr_rules(ctx):
-        hit, _trace = _evaluate_rules(ctx, rules_store.get('sonarr'), 'sonarr')
-        if not hit:
-            return None
-        return {**hit['action'], 'rule_id': hit.get('id'), 'rule_name': hit.get('name')}
-
-    async def _sonarr_tmdb_fetcher(tmdb_id):
-        if not config.tmdb_key:
-            return None
-        srules = rules_store.get('sonarr') or []
-        needs_tmdb = any(
-            r.get('enabled', True) and any(c.get('field') in ('rating', 'votes') for c in (r.get('conditions') or []))
-            for r in srules
-        )
-        if not needs_tmdb:
-            return None
-        from .metadata import fetch_tmdb_tv
-        return await fetch_tmdb_tv(tmdb_id, config.tmdb_key,
-                                   tmdb_base_url=getattr(config, 'tmdb_base_url', 'https://api.themoviedb.org/3'))
-
     audit = None
     if config.admin:
         from .audit import AuditLog
         audit = AuditLog(_base_dir / 'audit.db')
 
-    notifier_ref = [None]
+    wrapper = _ReloadableGateway(None)
 
-    def _mk_audit_fn(label):
-        if audit is None:
-            return None
+    def _build_inner(cfg: GatewayRuntime, reload_fn):
+        classifier = (
+            MetadataClassifier(cfg.policy_path, cfg.radarr.upstream_url,
+                               cfg.radarr.backend_key, cfg.tmdb_key,
+                               upstream_host=cfg.radarr.upstream_host,
+                               tmdb_base_url=getattr(cfg, 'tmdb_base_url', 'https://api.themoviedb.org/3'),
+                               rules_provider=lambda: rules_store.get('radarr'))
+            if cfg.radarr is not None and cfg.tmdb_key else None
+        )
 
-        def _fn(route, method, subject, presented, status, meta=None):
-            m = meta or {}
-            audit.record("success", route, method, label, presented, subject, status, **m)
-            ntf = notifier_ref[0]
-            if ntf is not None and m.get("upgraded"):
-                title = m.get("title") or subject or label
-                prof = m.get("profile_applied") or "upgraded profile"
-                rname = m.get("rule_name") or "visual rule"
+        def _sonarr_rules(ctx):
+            hit, _trace = _evaluate_rules(ctx, rules_store.get('sonarr'), 'sonarr')
+            if not hit:
+                return None
+            return {**hit['action'], 'rule_id': hit.get('id'), 'rule_name': hit.get('name')}
+
+        async def _sonarr_tmdb_fetcher(tmdb_id):
+            if not cfg.tmdb_key:
+                return None
+            srules = rules_store.get('sonarr') or []
+            needs_tmdb = any(
+                r.get('enabled', True) and any(c.get('field') in ('rating', 'votes') for c in (r.get('conditions') or []))
+                for r in srules
+            )
+            if not needs_tmdb:
+                return None
+            from .metadata import fetch_tmdb_tv
+            return await fetch_tmdb_tv(tmdb_id, cfg.tmdb_key,
+                                       tmdb_base_url=getattr(cfg, 'tmdb_base_url', 'https://api.themoviedb.org/3'))
+
+        notifier_ref = [None]
+
+        def _mk_audit_fn(label):
+            if audit is None:
+                return None
+
+            def _fn(route, method, subject, presented, status, meta=None):
+                m = meta or {}
+                audit.record("success", route, method, label, presented, subject, status, **m)
+                ntf = notifier_ref[0]
+                if ntf is not None and m.get("upgraded"):
+                    title = m.get("title") or subject or label
+                    prof = m.get("profile_applied") or "upgraded profile"
+                    rname = m.get("rule_name") or "visual rule"
+                    try:
+                        import asyncio as _aio
+                        _aio.get_running_loop().create_task(
+                            ntf.notify_event("upgraded", "upgraded",
+                                             f"Relayarr upgraded {title} → {prof}",
+                                             f"{label.title()} request for {title} matched rule “{rname}” and applied profile {prof}.",
+                                             force=True)
+                        )
+                    except Exception:
+                        pass
+
+            return _fn
+
+        action_policy = ActionPolicy(cfg.service_settings)
+
+        inner = compose_gateway(
+            radarr=create_radarr_gateway(cfg.radarr, classifier, cfg.radarr_policy, audit_fn=_mk_audit_fn('radarr'), action_policy=action_policy) if cfg.radarr is not None and classifier is not None else None,
+            sonarr=create_sonarr_app(cfg.sonarr, rules_fn=_sonarr_rules, audit_fn=_mk_audit_fn('sonarr'), action_policy=action_policy, tmdb_fetcher=_sonarr_tmdb_fetcher) if cfg.sonarr is not None else None,
+            tautulli=create_tautulli_app(cfg.tautulli, action_policy=action_policy) if cfg.tautulli is not None else None,
+        )
+        if cfg.admin:
+            from .admin import AuditMiddleware, create_admin_app
+            from .audit import fingerprint
+            from .notify import Notifier, SmtpSettings
+            _env = cfg.env
+            _smtp_pw = ''
+            if _env.get('RELAYARR_SMTP_PASSWORD_FILE'):
                 try:
-                    import asyncio as _aio
-                    _aio.get_running_loop().create_task(
-                        ntf.notify_event("upgraded", "upgraded",
-                                         f"Relayarr upgraded {title} → {prof}",
-                                         f"{label.title()} request for {title} matched rule “{rname}” and applied profile {prof}.",
-                                         force=True)
-                    )
-                except Exception:
-                    pass
+                    _smtp_pw = _Path(_env['RELAYARR_SMTP_PASSWORD_FILE']).read_text().strip()
+                except OSError:
+                    _smtp_pw = ''
+            elif _env.get('RELAYARR_SMTP_PASSWORD'):
+                _smtp_pw = _env['RELAYARR_SMTP_PASSWORD']
+            _smtp_store = ((cfg.service_settings.data.get('smtp') or {}) if cfg.service_settings else {})
+            if _smtp_store.get('host'):
+                notifier = Notifier(SmtpSettings(
+                    host=_smtp_store.get('host', ''),
+                    port=int(_smtp_store.get('port', 587) or 587),
+                    username=_smtp_store.get('username', ''),
+                    password=_smtp_store.get('password', ''),
+                    from_addr=_smtp_store.get('from', ''),
+                    to_addrs=tuple(_smtp_store.get('to') or ()),
+                    use_tls=bool(_smtp_store.get('starttls', True)),
+                ), settings_store=cfg.service_settings)
+            else:
+                notifier = Notifier(SmtpSettings(
+                    host=_env.get('RELAYARR_SMTP_HOST', ''),
+                    port=int(_env.get('RELAYARR_SMTP_PORT', '587') or 587),
+                    username=_env.get('RELAYARR_SMTP_USERNAME', ''),
+                    password=_smtp_pw,
+                    from_addr=_env.get('RELAYARR_SMTP_FROM', ''),
+                    to_addrs=tuple(x.strip() for x in _env.get('RELAYARR_SMTP_TO', '').split(',') if x.strip()),
+                    use_tls=_env.get('RELAYARR_SMTP_STARTTLS', 'true').lower() not in ('false', '0', 'no'),
+                ), settings_store=cfg.service_settings)
+            notifier_ref[0] = notifier
+            inner.mount('/admin', create_admin_app(cfg, cfg.admin, audit, notifier, rules_store,
+                                                   settings_store=cfg.service_settings,
+                                                   action_policy=action_policy,
+                                                   reload_fn=reload_fn))
+            _fps = {}
+            if cfg.radarr is not None:
+                _fps[fingerprint(cfg.radarr.caller_key)] = 'radarr'
+            if cfg.sonarr is not None:
+                _fps[fingerprint(cfg.sonarr.caller_key)] = 'sonarr'
+            if cfg.tautulli is not None:
+                _fps[fingerprint(cfg.tautulli.caller_key)] = 'tautulli'
+            if cfg.admin.admin_key:
+                _fps[fingerprint(cfg.admin.admin_key)] = 'admin'
+            inner.add_middleware(AuditMiddleware, audit=audit, notifier=notifier, caller_fps=_fps, action_policy=action_policy)
+        return inner
 
-        return _fn
+    def _hot_reload():
+        if not config.env:
+            return None
+        new_cfg = load_gateway_runtime(config.env)
+        wrapper.swap(_build_inner(new_cfg, _hot_reload))
+        return new_cfg
 
-    from .actions import ActionPolicy
-    action_policy = ActionPolicy(config.service_settings)
-
-    app = compose_gateway(
-        radarr=create_radarr_gateway(config.radarr, classifier, config.radarr_policy, audit_fn=_mk_audit_fn('radarr'), action_policy=action_policy) if config.radarr is not None and classifier is not None else None,
-        sonarr=create_sonarr_app(config.sonarr, rules_fn=_sonarr_rules, audit_fn=_mk_audit_fn('sonarr'), action_policy=action_policy, tmdb_fetcher=_sonarr_tmdb_fetcher) if config.sonarr is not None else None,
-        tautulli=create_tautulli_app(config.tautulli, action_policy=action_policy) if config.tautulli is not None else None,
-    )
-    if config.admin:
-        from .admin import AuditMiddleware, create_admin_app
-        from .audit import fingerprint
-        from .notify import Notifier, SmtpSettings
-        _env = config.env
-        _smtp_pw = ''
-        if _env.get('RELAYARR_SMTP_PASSWORD_FILE'):
-            try:
-                _smtp_pw = _Path(_env['RELAYARR_SMTP_PASSWORD_FILE']).read_text().strip()
-            except OSError:
-                _smtp_pw = ''
-        elif _env.get('RELAYARR_SMTP_PASSWORD'):
-            _smtp_pw = _env['RELAYARR_SMTP_PASSWORD']
-        _smtp_store = ((config.service_settings.data.get('smtp') or {}) if config.service_settings else {})
-        if _smtp_store.get('host'):
-            notifier = Notifier(SmtpSettings(
-                host=_smtp_store.get('host', ''),
-                port=int(_smtp_store.get('port', 587) or 587),
-                username=_smtp_store.get('username', ''),
-                password=_smtp_store.get('password', ''),
-                from_addr=_smtp_store.get('from', ''),
-                to_addrs=tuple(_smtp_store.get('to') or ()),
-                use_tls=bool(_smtp_store.get('starttls', True)),
-            ), settings_store=config.service_settings)
-        else:
-            notifier = Notifier(SmtpSettings(
-                host=_env.get('RELAYARR_SMTP_HOST', ''),
-                port=int(_env.get('RELAYARR_SMTP_PORT', '587') or 587),
-                username=_env.get('RELAYARR_SMTP_USERNAME', ''),
-                password=_smtp_pw,
-                from_addr=_env.get('RELAYARR_SMTP_FROM', ''),
-                to_addrs=tuple(x.strip() for x in _env.get('RELAYARR_SMTP_TO', '').split(',') if x.strip()),
-                use_tls=_env.get('RELAYARR_SMTP_STARTTLS', 'true').lower() not in ('false', '0', 'no'),
-            ), settings_store=config.service_settings)
-        notifier_ref[0] = notifier
-        app.mount('/admin', create_admin_app(config, config.admin, audit, notifier, rules_store,
-                                             settings_store=config.service_settings, action_policy=action_policy))
-        _fps = {}
-        if config.radarr is not None:
-            _fps[fingerprint(config.radarr.caller_key)] = 'radarr'
-        if config.sonarr is not None:
-            _fps[fingerprint(config.sonarr.caller_key)] = 'sonarr'
-        if config.tautulli is not None:
-            _fps[fingerprint(config.tautulli.caller_key)] = 'tautulli'
-        if config.admin.admin_key:
-            _fps[fingerprint(config.admin.admin_key)] = 'admin'
-        app.add_middleware(AuditMiddleware, audit=audit, notifier=notifier, caller_fps=_fps, action_policy=action_policy)
-    return app
+    wrapper.swap(_build_inner(config, _hot_reload if config.admin and config.env else None))
+    return wrapper

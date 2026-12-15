@@ -95,16 +95,23 @@ flowchart LR
 | **`18989/tcp`** | Caddy forwarder *(optional hardened compose)* | Loopback (`127.0.0.1`) inside shared netns | Internal loopback proxy to Sonarr (`8989`) with API-key log scrubbing. Never exposed to the host. |
 | **`18181/tcp`** | Caddy forwarder *(optional hardened compose)* | Loopback (`127.0.0.1`) inside shared netns | Internal loopback proxy to Tautulli (`8181`) with API-key log scrubbing. Never exposed to the host. |
 
-### Recommended Firewall Rules
+### Recommended Firewall Rules (Default-Deny DMZ)
 
-| Source | Destination | Port / Path | Action | Why |
-| :--- | :--- | :--- | :--- | :--- |
-| **Seerr host / VLAN** | **Relayarr** | `8787/tcp` *(or `443/tcp` via reverse proxy)* → `/radarr/*`, `/sonarr/*`, `/tautulli/*` | **Allow** | Only path Seerr needs to communicate with your `*arr` stack. |
-| **Seerr host / VLAN** | **Radarr / Sonarr / Tautulli** | `7878`, `8989`, `8181` | **Deny** | Prevents a compromised Seerr container from bypassing Relayarr. |
-| **Seerr host / VLAN** | **Relayarr Admin UI** | `/admin/*` *(if using a path-aware proxy)* | **Deny** | Keep administration off the Seerr/DMZ network when possible. |
-| **Admin LAN / VPN** | **Relayarr Admin UI** | `8787/tcp` *(or `443/tcp`)* → `/admin/*` | **Allow** | Protected by local admin password or OIDC PKCE SSO. |
-| **Relayarr container** | **Radarr / Sonarr / Tautulli** | `7878`, `8989`, `8181` *(private LAN / Docker / HTTPS)* | **Allow** | Relayarr swaps in real backend keys only on validated, allowlisted calls. |
-| **Relayarr container** | `api.themoviedb.org` | `443/tcp` outbound | **Allow** | Read-only movie/series metadata, ratings, credits, and posters. |
+> **Why default-deny matters:** Don't just block ports `7878`/`8989`/`8181` — **block Seerr from reaching your entire local network (RFC1918) by default**, and punch only the exact ports it needs. If Seerr is not isolated in a default-deny DMZ, Relayarr still protects your real `*arr` API keys and runs smart quality upgrades, but a compromised Seerr host could still probe other services on your LAN.
+
+Apply these rules **in order** (specific allows above the final default-deny):
+
+| # | Source | Destination | Port / Path | Action | Why |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **1** | **Seerr DMZ / VLAN** | **Relayarr** *(or reverse proxy)* | `8787/tcp` *(or `443/tcp` → `/radarr/*`, `/sonarr/*`, `/tautulli/*`)* | **Allow** | Only `*arr`/Tautulli path Seerr is permitted to reach. |
+| **2** | **Seerr DMZ / VLAN** | **Media Server** *(if local)* | `32400/tcp` *(Plex)* or `8096/tcp` *(Jellyfin/Emby)* | **Allow** | Required by Seerr for library sync & auth (pinpoint single host + port only). |
+| **3** | **Seerr DMZ / VLAN** | **Local DNS resolver** | `53/udp+tcp` | **Allow** | Name resolution for TMDB/TVDB/Plex.tv/Relayarr. |
+| **4** | **Seerr DMZ / VLAN** | **Relayarr Admin UI** | `/admin/*` *(when behind a path-aware proxy)* | **Deny** | Keeps administration completely unreachable from the DMZ. |
+| **5** | **Seerr DMZ / VLAN** | **All RFC1918 / Local LAN** (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) | **Any** | **Deny** | Blocks Seerr from reaching Radarr, Sonarr, Tautulli, download clients, NAS, SSH, hypervisors, or any other LAN host. |
+| **6** | **Seerr DMZ / VLAN** | **Internet** | `443/tcp` outbound | **Allow** | TMDB, TVDB, Plex.tv, notifications, and app updates. |
+| **7** | **Admin LAN / VPN** | **Relayarr Admin UI** | `8787/tcp` *(or `443/tcp`)* → `/admin/*` | **Allow** | Protected by local admin password or OIDC PKCE SSO. |
+| **8** | **Relayarr host** | **Radarr / Sonarr / Tautulli** | `7878`, `8989`, `8181` *(private LAN / internal Docker / HTTPS)* | **Allow** | Relayarr swaps in real backend keys only on validated, allowlisted calls. |
+| **9** | **Relayarr host** | `api.themoviedb.org` | `443/tcp` outbound | **Allow** | Read-only movie/series metadata, ratings, credits, and posters. |
 
 > **Direct IPs work — HTTPS is the cherry on top:** Relayarr accepts private-LAN IPs (`http://192.168.x.x:8989/api/v3`, `http://10.x.x.x:7878/api/v3`), Docker service names (`http://sonarr:8989/api/v3`), loopback, and `https://` for upstream services — while blocking plaintext `http://` to public internet hosts so real API keys never leak over untrusted networks. Adding HTTPS (via a reverse proxy or the loopback Caddy forwarder in [`examples/docker-compose.hardened.yml`](examples/docker-compose.hardened.yml)) is optional and recommended as an extra layer of hardening.
 
@@ -159,7 +166,7 @@ docker compose up -d
 2. On the **first-run setup screen**, create your admin password — Relayarr automatically generates and saves a 48-character caller key for Seerr behind the scenes.
 3. Go to **Settings → Services** and configure **Radarr**, **Sonarr**, **TMDB**, and *(optionally)* **Tautulli** (private LAN IPs, internal Docker service names, or HTTPS URLs all work) — choose your allowed root folders, save, and click **Restart gateway** in the banner.
 4. Go to **Settings → Services → Seerr**, enter your Seerr URL & API key, and click **Auto-configure** (or copy the generated proxy URLs and caller key into Seerr manually).
-5. Block direct traffic from Seerr to Radarr (`7878`), Sonarr (`8989`), and Tautulli (`8181`) at your firewall.
+5. Lock down Seerr with a **default-deny local LAN firewall policy** (block all RFC1918 traffic from Seerr, allowing only Relayarr `:8787`/`:443`, your media server port if local, and DNS).
 6. *(Optional)* Create upgrade rules under **Upgrade rules** (or start from `Top IMDb`, `Top TMDB`, `Top IMDb + TMDB`, `New Releases`, or `New Series`) — changes apply live with zero restarts.
 7. *(Optional)* Configure **Settings → Admin → Auth & OIDC** for OIDC SSO and add **Discord / Ntfy / Webhook / SMTP** alerts under **Settings → Notifications**.
 

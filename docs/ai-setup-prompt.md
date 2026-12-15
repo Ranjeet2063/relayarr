@@ -23,7 +23,11 @@ Follow this exact process — do NOT skip straight to generic configs or guess m
 - **NEVER** put Seerr on the same Docker network as Radarr, Sonarr, or Tautulli.
 - Recommended topology: Seerr stays on its own DMZ host/VM/VLAN; Relayarr runs on the internal *arr host (or internal VLAN).
 - If everything must run on one Docker host, create two separate Docker networks (`seerr_dmz` and `arr_internal`) with ONLY Relayarr bridging them — Seerr must NOT be attached to `arr_internal`.
-- Block direct Seerr → Radarr (7878), Sonarr (8989), and Tautulli (8181) traffic at the firewall; allow ONLY Seerr's IP → Relayarr :8787 (or :443 `/radarr/*`, `/sonarr/*`, `/tautulli/*`).
+- Enforce a **default-deny local LAN policy** on the Seerr DMZ/VLAN: block ALL RFC1918 traffic (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) from Seerr by default, and add ONLY pinpoint allow rules above it:
+  1. Seerr → Relayarr `:8787` (or reverse proxy `:443` `/radarr/*`, `/sonarr/*`, `/tautulli/*`)
+  2. Seerr → local media server (`32400/tcp` Plex or `8096/tcp` Jellyfin/Emby, if local — single host + port only)
+  3. Seerr → local DNS (`53/udp+tcp`) and outbound Internet `443/tcp`
+- Explain clearly that without default-deny DMZ firewalling, Relayarr protects real API keys and handles quality upgrades, but a compromised Seerr host could still probe other LAN services.
 - Keep `/admin/*` reachable only from my admin LAN/VPN (never from the Seerr DMZ if using a path-aware reverse proxy).
 - Never print, commit, or echo my real API keys or passwords.
 

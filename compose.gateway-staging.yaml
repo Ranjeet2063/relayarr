@@ -1,0 +1,25 @@
+{
+  "services": {
+    "relayarr-staging": {
+      "build": {"context": ".", "dockerfile": "Dockerfile.gateway"},
+      "image": "local/relayarr:staging",
+      "pull_policy": "never",
+      "user": "10001:10001",
+      "read_only": true,
+      "cap_drop": ["ALL"],
+      "security_opt": ["no-new-privileges:true"],
+      "network_mode": "none",
+      "restart": "no",
+      "pids_limit": 64,
+      "mem_limit": "256m",
+      "cpus": 1,
+      "env_file": ["${RELAYARR_STAGING_ENV_FILE:?disposable staging env file required}"],
+      "environment": {"RELAY_BIND": "127.0.0.1", "RELAY_PORT": "8787"},
+      "volumes": [
+        "${RELAYARR_STAGING_ROOT:?isolated staging root required}/state:/var/lib/relayarr:rw",
+        "${RELAYARR_STAGING_ROOT:?isolated staging root required}/secrets:/run/secrets:ro"
+      ],
+      "tmpfs": ["/tmp:rw,noexec,nosuid,size=16m"]
+    }
+  }
+}

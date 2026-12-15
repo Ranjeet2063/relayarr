@@ -1,0 +1,16 @@
+.git
+.venv
+.pytest_cache
+__pycache__
+**/__pycache__
+*.egg-info
+secrets
+state
+.state
+.env
+.env.*
+evidence
+docs
+tests
+ui/node_modules
+ui/dist

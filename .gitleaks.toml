@@ -1,0 +1,10 @@
+title = "Relayarr gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic dummy API keys and tokens in offline unit tests"
+paths = [
+  '''^tests/''',
+]

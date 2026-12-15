@@ -12,7 +12,7 @@ requires-python = ">=3.12"
 dependencies = ["httpx==0.28.1", "starlette==1.9.0", "uvicorn==0.54.0", "PyJWT[crypto]==2.10.1", "mcp==1.30.0"]
 
 [project.optional-dependencies]
-test = ["pytest==9.1.1", "pytest-asyncio==1.4.0"]
+test = ["pytest==9.2.0", "pytest-asyncio==1.4.0"]
 
 [project.scripts]
 relayarr = "quality_relay.__main__:main"

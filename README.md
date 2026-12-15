@@ -127,9 +127,11 @@ Live service health strip, 7-day request and upgrade metrics, TMDB posters with 
 ![Relayarr Dashboard](docs/screenshots/dashboard.png)
 
 ### Visual Upgrade Rules & Live Dry-Run Preview
-Drag-and-drop priority rules for both Radarr movies and Sonarr series, starter templates (`Top IMDb`, `Top TMDB`, `Top IMDb + TMDB`, `New Releases` / `New Series`), and an inline dry-run preview showing every condition check before a rule ever touches a live request.
+Drag-and-drop priority rules for both Radarr movies and Sonarr series, starter templates (`Top IMDb`, `Top TMDB`, `Top IMDb + TMDB`, `New Releases` / `New Series`), and a live dry-run **Test rules** modal showing every condition check before a rule ever touches a real request.
 
-![Relayarr Upgrade Rules & Preview](docs/screenshots/rules.png)
+![Relayarr Upgrade Rules](docs/screenshots/rules.png)
+
+![Relayarr Live Dry-Run Preview](docs/screenshots/rules-preview.png)
 
 ### Strict Seerr-Only API Permissions & Root-Folder Pinning
 Explicit root-folder allowlisting and live per-action permission toggles scoped strictly to Seerr's documented API surface — with destructive actions off by default and unlisted endpoints permanently blocked.

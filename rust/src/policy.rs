@@ -111,7 +111,7 @@ pub fn load_policy(path: impl AsRef<Path>) -> Result<Arc<PolicySnapshot>, String
 
     let mut approved_set = HashSet::new();
     let mut held_set = HashSet::new();
-    for key in [
+    for field in [
         "approved_4k_tmdb_ids",
         "held_tmdb_ids",
         "company_ids",
@@ -122,7 +122,7 @@ pub fn load_policy(path: impl AsRef<Path>) -> Result<Arc<PolicySnapshot>, String
         "actor_ids",
     ] {
         let arr = policy
-            .get(key)
+            .get(field)
             .and_then(|v| v.as_array())
             .ok_or_else(|| "Invalid selective-4K policy snapshot".to_string())?;
         let mut seen = HashSet::with_capacity(arr.len());
@@ -131,9 +131,9 @@ pub fn load_policy(path: impl AsRef<Path>) -> Result<Arc<PolicySnapshot>, String
                 .ok_or_else(|| "Invalid selective-4K policy snapshot".to_string())?;
             require(seen.insert(id))?;
         }
-        if key == "approved_4k_tmdb_ids" {
+        if field == "approved_4k_tmdb_ids" {
             approved_set = seen;
-        } else if key == "held_tmdb_ids" {
+        } else if field == "held_tmdb_ids" {
             held_set = seen;
         }
     }

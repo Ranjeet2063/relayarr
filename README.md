@@ -51,18 +51,18 @@
 ```mermaid
 flowchart LR
     subgraph DMZ["Untrusted / DMZ Host or VLAN"]
-        U["External Users"] --> S["Seerr<br/>(separate host/VM · holds caller key only)"]
+        U["External Users"] --> S["Seerr<br/>Separate host or VM<br/>Holds caller key only"]
     end
 
     subgraph FW["Firewall (Reverse Proxy Optional)"]
-        RP["Relayarr IP :8787<br/>or Reverse Proxy :443<br/>(Seerr IP allowlist only)"]
-        S -- "Caller Key<br/>/radarr /sonarr /tautulli" --> RP
+        RP["Relayarr IP :8787<br/>or Reverse Proxy :443<br/>Seerr IP allowlist only"]
+        S -->|"Caller key<br/>/radarr /sonarr /tautulli"| RP
     end
 
-    subgraph GW["Relayarr Boundary (Internal Host · uid 10001 · read-only)"]
-        R["Relayarr Gateway :8787<br/>• Strict Seerr API Allowlist<br/>• Root-Folder Pinning<br/>• Quality Upgrade Rules<br/>• Audit Log &amp; Block Alerts"]
-        A["Admin UI /admin/ui/<br/>(LAN / VPN / Optional OIDC)"]
-        M["MCP Sidecar :8788<br/>(Optional · AI Clients)"]
+    subgraph GW["Relayarr Boundary (Internal Host)"]
+        R["Relayarr Gateway :8787<br/>Strict Seerr API Allowlist<br/>Root-Folder Pinning<br/>Quality Upgrade Rules<br/>Audit Log and Block Alerts"]
+        A["Admin UI /admin/ui/<br/>LAN, VPN, or OIDC SSO"]
+        M["MCP Sidecar :8788<br/>Optional AI Clients"]
         RP --> R
         A --> R
         M --> R
@@ -71,14 +71,14 @@ flowchart LR
     subgraph LAN["Internal Media Network (Blocked from Seerr)"]
         RAD["Radarr :7878"]
         SON["Sonarr :8989"]
-        TAU["Tautulli :8181<br/>(Optional)"]
-        R -- "Real Backend Keys<br/>(Private IP / Internal Docker Net / HTTPS)" --> RAD
-        R -- "Real Backend Keys" --> SON
-        R -- "Read-Only Commands" --> TAU
+        TAU["Tautulli :8181<br/>Optional"]
+        R -->|"Real backend keys<br/>Private IP, Docker, or HTTPS"| RAD
+        R -->|"Real backend keys"| SON
+        R -->|"Read-only commands"| TAU
     end
 
-    TMDB["TMDB API<br/>(Read-Only Metadata)"]
-    R -. "Ratings &amp; Credits" .-> TMDB
+    TMDB["TMDB API<br/>Read-only metadata"]
+    R -.->|"Ratings and credits"| TMDB
 ```
 
 ---

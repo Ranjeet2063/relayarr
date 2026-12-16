@@ -275,7 +275,9 @@ impl AdminConfig {
     }
 
     pub fn oidc_enabled(&self) -> bool {
-        !self.oidc_issuer.is_empty() && !self.oidc_audience.is_empty()
+        !self.oidc_issuer.is_empty()
+            && !self.oidc_audience.is_empty()
+            && !self.oidc_client_id.is_empty()
     }
 
     pub fn oidc_party_matches(&self, claims: &Value) -> bool {
@@ -295,7 +297,14 @@ impl AdminConfig {
         {
             return cid == self.oidc_client_id;
         }
-        false
+        // Standard OIDC ID tokens with a single audience equal to client_id may omit azp.
+        match obj.get("aud") {
+            Some(Value::String(s)) => s == &self.oidc_client_id,
+            Some(Value::Array(arr)) if arr.len() == 1 => {
+                arr[0].as_str() == Some(self.oidc_client_id.as_str())
+            }
+            _ => false,
+        }
     }
 
     pub fn oidc_principal_allowed(&self, claims: &Value) -> bool {
@@ -570,8 +579,13 @@ mod tests {
         assert!(!cfg.oidc_party_matches(&json!({"client_id": "other-client"})));
         assert!(cfg.oidc_party_matches(&json!({"azp": "relayarr"})));
         assert!(cfg.oidc_party_matches(&json!({"client_id": "relayarr"})));
+        assert!(cfg.oidc_party_matches(&json!({"sub": "u1", "aud": "relayarr"})));
+        assert!(cfg.oidc_party_matches(&json!({"sub": "u1", "aud": ["relayarr"]})));
+        assert!(!cfg.oidc_party_matches(&json!({"sub": "u1", "aud": ["relayarr", "other"]})));
+        assert!(cfg.oidc_enabled());
 
         cfg.oidc_client_id.clear();
+        assert!(!cfg.oidc_enabled());
         assert!(cfg.oidc_party_matches(&json!({"sub": "u1"})));
     }
 }

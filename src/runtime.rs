@@ -352,7 +352,14 @@ pub fn load_gateway_runtime(
         .or_else(|| env_nonempty(env, "RELAYARR_OIDC_AUDIENCE"))
         .unwrap_or("")
         .to_string();
-    let eff_oidc = !oidc_issuer.is_empty() && !oidc_audience.is_empty();
+    let oidc_client_id = adm
+        .and_then(|a| a.get("oidc_client_id"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .or_else(|| env_nonempty(env, "RELAYARR_OIDC_CLIENT_ID"))
+        .unwrap_or("")
+        .to_string();
+    let eff_oidc = !oidc_issuer.is_empty() && !oidc_audience.is_empty() && !oidc_client_id.is_empty();
 
     let has_auth = !eff_admin_key.is_empty()
         || !eff_pw_hash.is_empty()
@@ -723,13 +730,6 @@ pub fn load_gateway_runtime(
         } else {
             csv_vec(env.get("RELAYARR_OIDC_ALLOWED_GROUPS").map(String::as_str).unwrap_or(""))
         };
-        let oidc_client_id = adm
-            .and_then(|a| a.get("oidc_client_id"))
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.is_empty())
-            .or_else(|| env_nonempty(env, "RELAYARR_OIDC_CLIENT_ID"))
-            .unwrap_or("")
-            .to_string();
         let oidc_provider = adm
             .and_then(|a| a.get("oidc_provider"))
             .and_then(|v| v.as_str())

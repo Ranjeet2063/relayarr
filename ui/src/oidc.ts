@@ -28,7 +28,11 @@ export async function startOidcLogin(cfg: OidcConfig) {
   const verifier = b64url(verifierBytes);
   const challenge = await sha256B64(verifier);
   const state = b64url(crypto.getRandomValues(new Uint8Array(16)));
-  sessionStorage.setItem("relayarr_oidc", JSON.stringify({ verifier, state, token_endpoint: doc.token_endpoint }));
+  const nonce = b64url(crypto.getRandomValues(new Uint8Array(16)));
+  sessionStorage.setItem(
+    "relayarr_oidc",
+    JSON.stringify({ verifier, state, nonce, token_endpoint: doc.token_endpoint }),
+  );
   const redirectUri = `${window.location.origin}/admin/ui/`;
   const url = new URL(doc.authorization_endpoint);
   url.searchParams.set("client_id", cfg.client_id);
@@ -38,6 +42,7 @@ export async function startOidcLogin(cfg: OidcConfig) {
   url.searchParams.set("code_challenge", challenge);
   url.searchParams.set("code_challenge_method", "S256");
   url.searchParams.set("state", state);
+  url.searchParams.set("nonce", nonce);
   window.location.href = url.toString();
 }
 
@@ -49,7 +54,7 @@ export async function handleOidcCallback(cfg: OidcConfig | null): Promise<boolea
   if (!code || !state || !cfg) return false;
   const stored = sessionStorage.getItem("relayarr_oidc");
   if (!stored) return false;
-  const { verifier, state: expectedState, token_endpoint } = JSON.parse(stored);
+  const { verifier, state: expectedState, nonce: expectedNonce, token_endpoint } = JSON.parse(stored);
   if (state !== expectedState) return false;
   sessionStorage.removeItem("relayarr_oidc");
   const body = new URLSearchParams({
@@ -66,8 +71,18 @@ export async function handleOidcCallback(cfg: OidcConfig | null): Promise<boolea
   });
   if (!res.ok) throw new Error(`OIDC token exchange failed: ${res.status}`);
   const data = await res.json();
-  if (!data.access_token) throw new Error("OIDC token response missing access_token");
-  setOidcToken(data.access_token);
+  const token: string | undefined = data.id_token || data.access_token;
+  if (!token) throw new Error("OIDC token response missing id_token");
+  if (data.id_token && expectedNonce) {
+    const parts = String(data.id_token).split(".");
+    if (parts.length !== 3) throw new Error("OIDC id_token is not a JWT");
+    const padded = parts[1].replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(parts[1].length / 4) * 4, "=");
+    const claims = JSON.parse(atob(padded));
+    if (claims.nonce !== expectedNonce) {
+      throw new Error("OIDC id_token nonce mismatch");
+    }
+  }
+  setOidcToken(token);
   window.history.replaceState({}, "", "/admin/ui/");
   return true;
 }

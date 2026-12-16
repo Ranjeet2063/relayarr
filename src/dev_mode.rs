@@ -17,7 +17,7 @@ use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use rand::RngCore;
+use rand::Rng;
 use serde_json::{json, Value};
 use url::Url;
 
@@ -38,7 +38,7 @@ fn dev_placeholder(label: &str) -> String {
 
 fn random_hex(nbytes: usize) -> String {
     let mut buf = vec![0u8; nbytes];
-    rand::thread_rng().fill_bytes(&mut buf);
+    rand::rng().fill_bytes(&mut buf);
     hex::encode(buf)
 }
 

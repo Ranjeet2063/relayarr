@@ -7,11 +7,11 @@ use std::sync::{Arc, Mutex};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use http::HeaderMap;
 use jsonwebtoken::jwk::JwkSet;
 use jsonwebtoken::{decode, decode_header, Algorithm, DecodingKey, Validation};
-use rand::RngCore;
+use rand::Rng;
 use serde_json::{json, Value};
 use sha2::Sha256;
 use tokio::sync::RwLock as AsyncRwLock;
@@ -29,8 +29,8 @@ type HmacSha256 = Hmac<Sha256>;
 
 pub fn hash_password(password: &str) -> String {
     let mut salt = [0u8; 16];
-    rand::thread_rng().fill_bytes(&mut salt);
-    let params = scrypt::Params::new(14, 8, 1, 32).expect("valid scrypt params");
+    rand::rng().fill_bytes(&mut salt);
+    let params = scrypt::Params::new(14, 8, 1).expect("valid scrypt params");
     let mut dk = [0u8; 32];
     scrypt::scrypt(password.as_bytes(), &salt, &params, &mut dk).expect("scrypt hash");
     format!("scrypt.16384.8.1.{}.{}", hex::encode(salt), hex::encode(dk))
@@ -66,7 +66,7 @@ pub fn verify_password(password: &str, stored: &str) -> bool {
     if expected_dk.len() != 32 {
         return false;
     }
-    let Ok(params) = scrypt::Params::new(log_n, r, p, 32) else {
+    let Ok(params) = scrypt::Params::new(log_n, r, p) else {
         return false;
     };
     let mut dk = [0u8; 32];

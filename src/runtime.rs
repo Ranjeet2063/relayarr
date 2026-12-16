@@ -7,7 +7,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use arc_swap::ArcSwap;
-use rand::RngCore;
+use rand::Rng;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -423,7 +423,7 @@ pub fn load_gateway_runtime(
             && env_nonempty(env, "SONARR_CALLER_KEY_FILE").is_none()
         {
             let mut bytes = [0u8; 24];
-            rand::thread_rng().fill_bytes(&mut bytes);
+            rand::rng().fill_bytes(&mut bytes);
             shared_seerr = hex::encode(bytes);
             let _ = settings_store.update(&json!({ "gateway": { "seerr_key": &shared_seerr } }));
         }
@@ -687,7 +687,7 @@ pub fn load_gateway_runtime(
                 Some(raw) => raw.into_bytes(),
                 None => {
                     let mut bytes = [0u8; 32];
-                    rand::thread_rng().fill_bytes(&mut bytes);
+                    rand::rng().fill_bytes(&mut bytes);
                     let raw = hex::encode(bytes);
                     if let Some(parent) = sess_path.parent() {
                         let _ = fs::create_dir_all(parent);

@@ -103,14 +103,9 @@ async fn watch_shutdown(mut rx: tokio::sync::watch::Receiver<bool>) {
     }
 }
 
-async fn run_healthcheck() -> ExitCode {
+fn run_healthcheck() -> ExitCode {
     let port = std::env::var("RELAY_PORT").unwrap_or_else(|_| "8787".to_string());
-    let url = format!("http://127.0.0.1:{port}/healthz");
-    let client = metadata::build_http_client(2.5);
-    match client.get(&url).send().await {
-        Ok(r) if r.status().as_u16() == 200 => ExitCode::SUCCESS,
-        _ => ExitCode::FAILURE,
-    }
+    run_tcp_check(&format!("127.0.0.1:{port}"))
 }
 
 fn run_tcp_check(addr: &str) -> ExitCode {
@@ -167,7 +162,7 @@ async fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if args.first().map(String::as_str) == Some("--healthcheck") {
-        return run_healthcheck().await;
+        return run_healthcheck();
     }
     if args.first().map(String::as_str) == Some("--tcp-check") {
         let addr = args.get(1).map(String::as_str).unwrap_or("127.0.0.1:8788");

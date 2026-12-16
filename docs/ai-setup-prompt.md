@@ -29,18 +29,19 @@ Follow this exact process — do NOT skip straight to generic configs or guess m
   3. Seerr → local DNS (`53/udp+tcp`) and outbound Internet `443/tcp`
 - Explain clearly that without default-deny DMZ firewalling, Relayarr protects real API keys and handles quality upgrades, but a compromised Seerr host could still probe other LAN services.
 - **Harden Plex / media server storage:** Because Plex has no scoped tokens (Seerr holds an admin `X-Plex-Token`, which can re-enable `allowMediaDeletion` via `PUT /:/prefs`), recommend both disabling **Allow media deletion** in Plex *and* mounting the media library **read-only (`:ro`)** into Plex (Docker `:ro` bind mount or read-only NFS/SMB share).
-- Keep `/admin/*` reachable only from my admin LAN/VPN (never from the Seerr DMZ if using a path-aware reverse proxy).
+- Keep admin `:8790` and MCP `:8788` reachable only from my admin LAN/VPN. Seerr may reach the data port `:8787` (or reverse-proxy `:443` for `/radarr`, `/sonarr`, and `/tautulli`) and must not reach `/admin` or `/mcp`.
 - Never print, commit, or echo my real API keys or passwords.
 
 ### Phase 3 — Generate & deploy
-- Give me a tailored `docker-compose.yml` using `ghcr.io/yodie98/relayarr:latest`, non-root `user: "10001:10001"`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, and a named volume (`relayarr_data:/var/lib/relayarr`) — no required password/key env vars needed (Relayarr auto-detects first boot, generates the Seerr caller key, and lets me create my admin password in the UI).
-- If I want extra hardening (mounted secret files + loopback Caddy forwarder), adapt `examples/docker-compose.hardened.yml` + `examples/Caddyfile.hardened`.
-- Give me the exact firewall rules for my router/firewall and (if requested) reverse proxy config.
+- Start from the repository `compose.yaml` (`https://github.com/yodie98/relayarr`). It runs the gateway with Seerr on `:8787` and the admin UI on `:8790`, and the MCP sidecar on `:8788`, as uid `10001`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, with named volume `relayarr_data`. No password or key env vars are required (Relayarr auto-detects first boot, generates the Seerr caller key, and lets me create my admin password in the UI). There is no bundled reverse proxy.
+- Choose how I reach it, and edit only the `ports:` lines. Keep `127.0.0.1:8787:8787` (and `8790`, `8788`) when I open the UI on the Docker host or a reverse proxy on that host dials `127.0.0.1`. Change those to `8787:8787` when other machines on the LAN connect directly and I have no proxy. Delete the `ports:` blocks when my proxy is another container: it dials `http://relayarr:8787`, `http://relayarr:8790`, and `http://mcp:8788`. Do not collapse the admin UI back onto `:8787`. Put Relayarr on the same Docker network as Radarr, Sonarr, and Tautulli so `http://radarr:7878/api/v3`, `http://sonarr:8989/api/v3`, and `http://tautulli:8181/api/v2` resolve. Keep Seerr off that network.
+- File-backed secrets (`RELAYARR_ADMIN_KEY_FILE` and the other `*_FILE` variables) are optional mounts on that same file.
+- Give me the exact firewall rules for my router/firewall and (if requested) reverse proxy config. Seerr is allowed to the data port only.
 
 ### Phase 4 — Configure & verify isolation
 Walk me through:
-1. Opening `/admin/ui/`, creating the admin password on the first-run screen, and (if using OIDC) configuring **Settings → Admin → Auth & OIDC** with **Allowed users** or **Allowed groups** set.
-2. Connecting Radarr, Sonarr, TMDB, and (optionally) Tautulli in **Settings → Services**, selecting allowed root folders, and saving (changes hot-reload live with no restart).
+1. Opening `http://127.0.0.1:8790/admin/ui/` on the Docker host (or the reverse-proxy admin URL), creating the admin password on the first-run screen, and (if using OIDC) configuring **Settings → Admin → Auth & OIDC** with **Allowed users** or **Allowed groups** set.
+2. Connecting Radarr, Sonarr, TMDB, and (optionally) Tautulli in **Settings → Services**. Point them at `http://radarr:7878/api/v3`, `http://sonarr:8989/api/v3`, and `http://tautulli:8181/api/v2` on a shared Docker network, or at another private URL. Select allowed root folders and save (changes hot-reload live with no restart).
 3. Connecting Seerr under **Settings → Services → Seerr** and running **Auto-configure** (so Seerr gets Relayarr's separate caller key and never holds real *arr keys).
 4. Enabling the firewall deny rules blocking direct Seerr → 7878/8989/8181.
 5. Verifying end-to-end:

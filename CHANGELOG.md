@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **One Compose file:** [`compose.yaml`](compose.yaml) starts the gateway (Seerr on `8787`, admin UI on `8790`) and the MCP sidecar on `8788`. The gateway calls Radarr, Sonarr, and Tautulli directly. Host loopback, LAN publish, and a Docker-network reverse proxy are documented on that file. The separate quickstart, hardened, and operator Compose examples are removed.
+- **No health URL:** `8787` serves only `/radarr`, `/sonarr`, and `/tautulli`. `8790` serves the admin UI and API. `relayarr --healthcheck` checks that the data port accepts a connection.
+
 ## v0.2.3
 
 - **Separate admin listener:** Optional `RELAY_ADMIN_PORT`. When it is set and different from the service port, that socket serves `/healthz` and the Seerr mounts only, and the admin socket serves the UI and `/admin/api`. Leaving it unset keeps a single listener.
@@ -51,7 +56,7 @@
 ## v0.1.1
 
 - **Zero-config first-run setup:** Relayarr now auto-detects a fresh install, automatically generates and persists the Seerr caller key, and prompts you to create your admin password right in the browser (`POST /admin/api/auth/setup`, permanently locked once completed) — zero required password or key env vars.
-- **Named Docker volume quickstart:** [`examples/docker-compose.yml`](examples/docker-compose.yml) now uses a named `relayarr_data` volume that automatically inherits `uid 10001` ownership from the image (no `mkdir` or `chown` step needed).
+- **Named Docker volume quickstart:** The Compose file uses a named `relayarr_data` volume that automatically inherits `uid 10001` ownership from the image (no `mkdir` or `chown` step needed).
 - **Clearer DMZ isolation guidance:** Clarified in `README.md` and Compose examples that Seerr should live on its own separate host/VM/DMZ VLAN (never on the `*arr` Docker network).
 - **AI-guided setup prompt:** Added [`docs/ai-setup-prompt.md`](docs/ai-setup-prompt.md) so AI assistants (Claude Code, Cursor, OpenCode, Codex) can interview you about your existing homelab and generate tailored Compose, firewall, and verification steps.
 

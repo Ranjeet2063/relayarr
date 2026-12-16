@@ -137,11 +137,12 @@ Read-only: `relayarr_status`, `relayarr_setup_check`, `relayarr_audit`,
 (kind/method/caller/text filters),
 `relayarr_settings_get`, `relayarr_settings_test`, `relayarr_rules_list`,
 `relayarr_preview`, `relayarr_profiles`, `relayarr_search_*` (TMDB
-person/company, Sonarr series, Radarr movie), `relayarr_notify_test`.
+person/company, Sonarr series, Radarr movie).
 
 Changes: `relayarr_settings_save` (validated patch; hot-reloads live
 automatically), `relayarr_rule_create`, `relayarr_rule_update`,
-`relayarr_rules_replace`, `relayarr_change_password`,
+`relayarr_rules_replace`, `relayarr_notify_test` (sends a test
+notification), `relayarr_change_password`,
 `relayarr_api_key_create` (returns the plaintext key once),
 `relayarr_api_key_rotate` (by id; old key dies immediately),
 `relayarr_api_key_rotate_current` (rolls the calling client's own key).

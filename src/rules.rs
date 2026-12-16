@@ -285,12 +285,24 @@ pub fn validate_rules(
         .as_array()
         .ok_or_else(|| "rules must be a list".to_string())?;
     let mut rules = Vec::with_capacity(arr.len());
-    let mut seen = HashSet::new();
+    let mut seen_names = HashSet::new();
+    let mut seen_ids = HashSet::new();
+    let mut seen_priorities = HashSet::new();
     for raw in arr {
         let rule = validate_rule(raw, service, allowed_profile_ids)?;
         let name = rule["name"].as_str().unwrap_or("").to_string();
-        if !seen.insert(name.clone()) {
+        if !seen_names.insert(name.clone()) {
             return Err(format!("duplicate rule name '{name}'"));
+        }
+        if let Some(id) = rule.get("id").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+            if !seen_ids.insert(id.to_string()) {
+                return Err(format!("duplicate rule id '{id}'"));
+            }
+        }
+        if let Some(prio) = rule.get("priority").and_then(|v| v.as_i64()) {
+            if !seen_priorities.insert(prio) {
+                return Err(format!("duplicate rule priority {prio}"));
+            }
         }
         rules.push(rule);
     }

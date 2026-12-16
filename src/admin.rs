@@ -144,10 +144,9 @@ pub fn extract_arr_target(path: &str, reason: &str) -> (Option<&'static str>, Op
     (None, None, None)
 }
 
-async fn require_auth(
+async fn require_auth_allow_read_post(
     rt: &GatewayRuntime,
     headers: &HeaderMap,
-    method: &Method,
 ) -> Result<(String, Arc<tokio::sync::RwLock<AdminConfig>>), Response> {
     let Some(ref admin_lock) = rt.admin else {
         return Err(json_err(StatusCode::NOT_FOUND, "Not Found"));
@@ -159,10 +158,19 @@ async fn require_auth(
     let Some(p) = principal else {
         return Err(json_err(StatusCode::UNAUTHORIZED, "unauthorized"));
     };
+    Ok((p, Arc::clone(admin_lock)))
+}
+
+async fn require_auth(
+    rt: &GatewayRuntime,
+    headers: &HeaderMap,
+    method: &Method,
+) -> Result<(String, Arc<tokio::sync::RwLock<AdminConfig>>), Response> {
+    let (p, admin_lock) = require_auth_allow_read_post(rt, headers).await?;
     if p.starts_with("apikey-read:") && !matches!(*method, Method::GET | Method::HEAD) {
         return Err(json_err(StatusCode::FORBIDDEN, "read-only API key"));
     }
-    Ok((p, Arc::clone(admin_lock)))
+    Ok((p, admin_lock))
 }
 
 fn presented_key_record(headers: &HeaderMap, cfg: &AdminConfig) -> Option<ApiKeyRecord> {
@@ -2018,12 +2026,16 @@ async fn ep_notify_test(
         .into_response()
 }
 
-async fn allowed_profiles(rt: &GatewayRuntime, service: &str) -> Option<HashSet<i64>> {
+async fn allowed_profiles(rt: &GatewayRuntime, service: &str) -> Result<Option<HashSet<i64>>, String> {
     let (url, key) = if service == "sonarr" {
-        let s = rt.sonarr.as_ref()?;
+        let Some(s) = rt.sonarr.as_ref() else {
+            return Ok(None);
+        };
         (&s.upstream_url, &s.backend_key)
     } else {
-        let r = rt.radarr.as_ref()?;
+        let Some(r) = rt.radarr.as_ref() else {
+            return Ok(None);
+        };
         (&r.upstream_url, &r.backend_key)
     };
     let client = build_http_client(8.0);
@@ -2032,14 +2044,31 @@ async fn allowed_profiles(rt: &GatewayRuntime, service: &str) -> Option<HashSet<
         .header("X-Api-Key", key)
         .send()
         .await
-        .ok()?;
+        .map_err(|e| format!("failed to fetch {service} quality profiles: {e}"))?;
     if r.status().as_u16() != 200 {
-        return None;
+        return Err(format!(
+            "failed to fetch {service} quality profiles (HTTP {})",
+            r.status().as_u16()
+        ));
     }
-    let Value::Array(arr) = r.json::<Value>().await.ok()? else {
-        return None;
+    let Value::Array(arr) = r
+        .json::<Value>()
+        .await
+        .map_err(|_| format!("invalid {service} quality profiles response"))?
+    else {
+        return Err(format!("invalid {service} quality profiles response"));
     };
-    Some(arr.iter().filter_map(|p| as_strict_i64(p.get("id"))).collect())
+    Ok(Some(
+        arr.iter().filter_map(|p| as_strict_i64(p.get("id"))).collect(),
+    ))
+}
+
+fn rule_needs_profile(r: &Value) -> bool {
+    r.get("action")
+        .and_then(|a| a.get("type"))
+        .and_then(|t| t.as_str())
+        .unwrap_or("apply_profile")
+        != "keep_default"
 }
 
 async fn ep_profiles(
@@ -2190,8 +2219,16 @@ async fn ep_rules_put(
     let Ok(val) = serde_json::from_slice::<Value>(&body) else {
         return json_err(StatusCode::BAD_REQUEST, "invalid json");
     };
-    let allowed = allowed_profiles(rt, service).await;
-    let mut rules = match validate_rules(val.get("rules").unwrap_or(&Value::Null), service, allowed.as_ref()) {
+    let raw_rules = val.get("rules").unwrap_or(&Value::Null);
+    let needs_profile = raw_rules
+        .as_array()
+        .is_some_and(|arr| arr.iter().any(rule_needs_profile));
+    let allowed = match allowed_profiles(rt, service).await {
+        Ok(a) => a,
+        Err(e) if needs_profile => return json_err(StatusCode::SERVICE_UNAVAILABLE, &e),
+        Err(_) => None,
+    };
+    let mut rules = match validate_rules(raw_rules, service, allowed.as_ref()) {
         Ok(r) => r,
         Err(e) => return json_err(StatusCode::BAD_REQUEST, &e.chars().take(300).collect::<String>()),
     };
@@ -2246,7 +2283,11 @@ async fn ep_rules_create(
         return json_err(StatusCode::BAD_REQUEST, "invalid json");
     };
     let service = val.get("service").and_then(|v| v.as_str()).unwrap_or("");
-    let allowed = allowed_profiles(rt, service).await;
+    let allowed = match allowed_profiles(rt, service).await {
+        Ok(a) => a,
+        Err(e) if rule_needs_profile(&val) => return json_err(StatusCode::SERVICE_UNAVAILABLE, &e),
+        Err(_) => None,
+    };
     let mut rule = match validate_rule(&val, service, allowed.as_ref()) {
         Ok(r) => r,
         Err(e) => return json_err(StatusCode::BAD_REQUEST, &e.chars().take(300).collect::<String>()),
@@ -2323,12 +2364,30 @@ async fn ep_rules_update(
             "service cannot be changed; delete and recreate the rule",
         );
     }
-    let allowed = allowed_profiles(rt, &service).await;
+    let allowed = match allowed_profiles(rt, &service).await {
+        Ok(a) => a,
+        Err(e) if rule_needs_profile(&val) => return json_err(StatusCode::SERVICE_UNAVAILABLE, &e),
+        Err(_) => None,
+    };
     let mut updated = match validate_rule(&val, &service, allowed.as_ref()) {
         Ok(r) => r,
         Err(e) => return json_err(StatusCode::BAD_REQUEST, &e.chars().take(300).collect::<String>()),
     };
     updated["id"] = Value::String(rule_id.clone());
+    let next_svc: Vec<Value> = all
+        .iter()
+        .filter(|r| r.get("service").and_then(|v| v.as_str()) == Some(service.as_str()))
+        .map(|r| {
+            if r.get("id").and_then(|v| v.as_str()) == Some(&rule_id) {
+                updated.clone()
+            } else {
+                r.clone()
+            }
+        })
+        .collect();
+    if let Err(e) = validate_rules(&Value::Array(next_svc), &service, None) {
+        return json_err(StatusCode::BAD_REQUEST, &e.chars().take(300).collect::<String>());
+    }
     let next_all: Vec<Value> = all
         .into_iter()
         .map(|r| {
@@ -2402,12 +2461,12 @@ async fn ep_rules_delete(
 async fn ep_rules_preview(
     State(state): State<Arc<GatewayState>>,
     headers: HeaderMap,
-    method: Method,
+    _method: Method,
     body: Bytes,
 ) -> Response {
     let active = state.current();
     let rt = &active.runtime;
-    if let Err(r) = require_auth(rt, &headers, &method).await {
+    if let Err(r) = require_auth_allow_read_post(rt, &headers).await {
         return r;
     }
     let Ok(val) = serde_json::from_slice::<Value>(&body) else {
@@ -2419,7 +2478,7 @@ async fn ep_rules_preview(
         if let Some(obj) = d.as_object_mut() {
             obj.insert("enabled".into(), Value::Bool(true));
         }
-        let allowed = allowed_profiles(rt, service).await;
+        let allowed = allowed_profiles(rt, service).await.ok().flatten();
         match validate_rule(&d, service, allowed.as_ref()) {
             Ok(vr) => vec![vr],
             Err(e) => return json_err(StatusCode::BAD_REQUEST, &e.chars().take(300).collect::<String>()),
@@ -2968,12 +3027,12 @@ async fn ep_seerr_key_copy(
 async fn ep_settings_test(
     State(state): State<Arc<GatewayState>>,
     headers: HeaderMap,
-    method: Method,
+    _method: Method,
     body: Bytes,
 ) -> Response {
     let active = state.current();
     let rt = &active.runtime;
-    if let Err(r) = require_auth(rt, &headers, &method).await {
+    if let Err(r) = require_auth_allow_read_post(rt, &headers).await {
         return r;
     }
     let val = serde_json::from_slice::<Value>(&body).unwrap_or_else(|_| json!({}));

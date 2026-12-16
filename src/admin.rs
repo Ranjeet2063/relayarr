@@ -24,8 +24,9 @@ use crate::actions::{catalog_for, public_view_in, should_notify_denied_in};
 use crate::api_keys::ApiKeyRecord;
 use crate::audit::{AuditMeta, AuditQuery};
 use crate::auth::{
-    derive_session_secret, hash_password, make_session_token, resolve_principal, verify_password,
-    AdminConfig, COOKIE_NAME, LOGIN_WINDOW_SECS, SESSION_TTL,
+    derive_session_secret, hash_password, make_session_token, resolve_principal,
+    revoke_session_token, trust_proxy_headers, verify_password, AdminConfig, COOKIE_NAME,
+    LOGIN_WINDOW_SECS, SESSION_TTL,
 };
 use crate::metadata::{build_http_client, fetch_tmdb_tv, MetadataClassifier};
 use crate::policy::load_policy;
@@ -45,17 +46,19 @@ fn json_err(status: StatusCode, msg: &str) -> Response {
 }
 
 fn request_scheme(headers: &HeaderMap, uri: &Uri) -> &'static str {
-    if let Some(xfp) = headers
-        .get("x-forwarded-proto")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.split(',').next())
-        .map(str::trim)
-    {
-        if xfp.eq_ignore_ascii_case("https") {
-            return "https";
-        }
-        if xfp.eq_ignore_ascii_case("http") {
-            return "http";
+    if trust_proxy_headers() {
+        if let Some(xfp) = headers
+            .get("x-forwarded-proto")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.split(',').next())
+            .map(str::trim)
+        {
+            if xfp.eq_ignore_ascii_case("https") {
+                return "https";
+            }
+            if xfp.eq_ignore_ascii_case("http") {
+                return "http";
+            }
         }
     }
     if uri
@@ -515,7 +518,10 @@ async fn ep_login(
     resp
 }
 
-async fn ep_logout() -> Response {
+async fn ep_logout(headers: HeaderMap) -> Response {
+    if let Some(tok) = crate::auth::get_cookie(&headers, COOKIE_NAME) {
+        revoke_session_token(&tok);
+    }
     let mut resp = Json(json!({ "ok": true })).into_response();
     resp.headers_mut()
         .insert(http::header::SET_COOKIE, clear_session_cookie());

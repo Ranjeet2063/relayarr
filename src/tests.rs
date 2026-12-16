@@ -705,8 +705,9 @@ async fn test_end_to_end_gateway_admin_adapters_and_mcp() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let set_https: Value = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
-    assert_eq!(set_https["app"]["detected_url"], json!("https://relayarr.example.com"));
-    assert_eq!(set_https["app"]["effective_url"], json!("https://relayarr.example.com"));
+    // Without RELAYARR_TRUST_PROXY=true, X-Forwarded-Proto must be ignored.
+    assert_eq!(set_https["app"]["detected_url"], json!("http://relayarr.example.com"));
+    assert_eq!(set_https["app"]["effective_url"], json!("http://relayarr.example.com"));
 
     // Create a read-only API key and verify GET works while POST returns 403
     let resp = app

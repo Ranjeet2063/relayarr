@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
@@ -94,7 +94,50 @@ pub fn make_session_token(secret: &[u8], principal: &str, ttl: i64) -> String {
     format!("{body}.{}", URL_SAFE_NO_PAD.encode(sig))
 }
 
+fn revoked_sessions() -> &'static Mutex<HashMap<String, f64>> {
+    static REVOKED: OnceLock<Mutex<HashMap<String, f64>>> = OnceLock::new();
+    REVOKED.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub fn revoke_session_token(token: &str) {
+    if token.is_empty() {
+        return;
+    }
+    let now = now_secs();
+    let hash = sha256_hex(token);
+    let mut map = revoked_sessions().lock().unwrap();
+    map.retain(|_, exp| *exp >= now);
+    map.insert(hash, now + SESSION_TTL as f64);
+}
+
+pub fn is_session_token_revoked(token: &str) -> bool {
+    let now = now_secs();
+    let hash = sha256_hex(token);
+    let mut map = revoked_sessions().lock().unwrap();
+    if let Some(&exp) = map.get(&hash) {
+        if exp >= now {
+            return true;
+        }
+        map.remove(&hash);
+    }
+    false
+}
+
+pub fn trust_proxy_headers() -> bool {
+    matches!(
+        std::env::var("RELAYARR_TRUST_PROXY")
+            .unwrap_or_default()
+            .trim()
+            .to_lowercase()
+            .as_str(),
+        "1" | "true" | "yes"
+    )
+}
+
 pub fn verify_session_token(secret: &[u8], token: &str) -> Option<String> {
+    if is_session_token_revoked(token) {
+        return None;
+    }
     let (body, sig) = token.split_once('.')?;
     let sig_bytes = URL_SAFE_NO_PAD.decode(sig).ok()?;
     let expected = hmac_sha256(secret, body.as_bytes());
@@ -137,15 +180,7 @@ impl LoginRateLimiter {
             .map(|a| a.ip().to_string())
             .unwrap_or_else(|| "unknown".to_string());
         let peer_short: String = peer_str.chars().take(80).collect();
-        let trust_proxy = matches!(
-            std::env::var("RELAYARR_TRUST_PROXY")
-                .unwrap_or_default()
-                .trim()
-                .to_lowercase()
-                .as_str(),
-            "1" | "true" | "yes"
-        );
-        if trust_proxy || matches!(peer_short.as_str(), "127.0.0.1" | "::1" | "localhost") {
+        if trust_proxy_headers() {
             if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
                 if let Some(last) = xff.split(',').map(str::trim).rfind(|s| !s.is_empty()) {
                     return last.chars().take(80).collect();
@@ -587,5 +622,24 @@ mod tests {
         cfg.oidc_client_id.clear();
         assert!(!cfg.oidc_enabled());
         assert!(cfg.oidc_party_matches(&json!({"sub": "u1"})));
+    }
+
+    #[test]
+    fn session_token_revocation_rejects_logged_out_token() {
+        let secret = b"test-secret-bytes-for-session-hmac";
+        let tok = make_session_token(secret, "admin", 3600);
+        assert_eq!(verify_session_token(secret, &tok).as_deref(), Some("admin"));
+        revoke_session_token(&tok);
+        assert!(verify_session_token(secret, &tok).is_none());
+    }
+
+    #[test]
+    fn loopback_peer_does_not_trust_xff_without_env() {
+        let peer: SocketAddr = "127.0.0.1:54321".parse().unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-for", "203.0.113.5".parse().unwrap());
+        if !trust_proxy_headers() {
+            assert_eq!(LoginRateLimiter::client_key(Some(peer), &headers), "127.0.0.1");
+        }
     }
 }

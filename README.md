@@ -29,7 +29,7 @@
 
 ## Why Relayarr?
 
-**Seerr is usually the one app in a media stack exposed to the public internet (or friends and family).** Normally, connecting Seerr to your backend means handing it full-admin API keys for Radarr, Sonarr, and Tautulli — giving an internet-facing container unrestricted read, write, config, and delete access to your entire media library, download clients, indexers, and filesystem paths.
+**Seerr is usually an app in a media stack thats exposed to the public internet.** Normally, connecting Seerr to your backend means handing it full-admin API keys for Radarr, Sonarr, and Tautulli — giving an internet-facing container unrestricted read, write, config, and delete access to your entire media library, download clients, indexers, and filesystem paths.
 
 **Relayarr isolates Seerr from your `*arr` stack while adding intelligent quality upgrades on the way through:**
 

@@ -283,7 +283,7 @@ impl AdminConfig {
             return true;
         }
         let Some(obj) = claims.as_object() else {
-            return true;
+            return false;
         };
         if let Some(azp) = obj.get("azp").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
             return azp == self.oidc_client_id;
@@ -295,7 +295,7 @@ impl AdminConfig {
         {
             return cid == self.oidc_client_id;
         }
-        true
+        false
     }
 
     pub fn oidc_principal_allowed(&self, claims: &Value) -> bool {
@@ -538,4 +538,40 @@ pub async fn resolve_principal(headers: &HeaderMap, cfg: &AdminConfig) -> Option
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn oidc_party_matches_fails_closed_without_azp_or_client_id() {
+        let mut cfg = AdminConfig::new(
+            String::new(),
+            String::new(),
+            false,
+            Vec::new(),
+            Vec::new(),
+            0,
+            "https://idp.example.com".to_string(),
+            "relayarr-api".to_string(),
+            "relayarr".to_string(),
+            String::new(),
+            Vec::new(),
+            Vec::new(),
+            String::new(),
+            None,
+        );
+
+        assert!(!cfg.oidc_party_matches(&json!({"sub": "u1", "aud": "api"})));
+        assert!(!cfg.oidc_party_matches(&json!("not-an-object")));
+        assert!(!cfg.oidc_party_matches(&json!({"azp": "other-client"})));
+        assert!(!cfg.oidc_party_matches(&json!({"client_id": "other-client"})));
+        assert!(cfg.oidc_party_matches(&json!({"azp": "relayarr"})));
+        assert!(cfg.oidc_party_matches(&json!({"client_id": "relayarr"})));
+
+        cfg.oidc_client_id.clear();
+        assert!(cfg.oidc_party_matches(&json!({"sub": "u1"})));
+    }
 }

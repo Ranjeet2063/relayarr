@@ -48,40 +48,50 @@ pub fn fingerprint(value: &str) -> String {
     full[..16].to_string()
 }
 
-/// True for loopback, RFC1918/private/ULA IPs, and single-label Docker service names.
+/// True for loopback, RFC1918/ULA/CGNAT IPs, single-label Docker names, and internal DNS suffixes.
+fn is_cgnat_v4(v4: std::net::Ipv4Addr) -> bool {
+    let o = v4.octets();
+    o[0] == 100 && (o[1] & 0xc0) == 64
+}
+
+fn is_allowed_v4_http(v4: std::net::Ipv4Addr) -> bool {
+    v4.is_loopback() || v4.is_private() || is_cgnat_v4(v4)
+}
+
 pub fn is_local_http_host(hostname: &str) -> bool {
     if hostname.is_empty() {
         return false;
     }
-    if hostname == "localhost" {
-        return true;
-    }
-    // Strip IPv6 brackets if url crate returned `[::1]`.
     let clean = hostname
         .strip_prefix('[')
         .and_then(|s| s.strip_suffix(']'))
         .unwrap_or(hostname);
+    let lower = clean.trim_end_matches('.').to_ascii_lowercase();
+    if lower == "localhost" {
+        return true;
+    }
     if let Ok(ip) = clean.parse::<IpAddr>() {
         return match ip {
-            IpAddr::V4(v4) => {
-                v4.is_loopback()
-                    || v4.is_private()
-                    || v4.is_link_local()
-                    || v4.is_unspecified()
-                    // Standard RFC1918 + loopback + link-local covers all local/LAN hosts cleanly.
-            }
+            IpAddr::V4(v4) => is_allowed_v4_http(v4),
             IpAddr::V6(v6) => {
                 v6.is_loopback()
                     || v6.is_unique_local()
-                    || v6.is_unicast_link_local()
-                    || v6.is_unspecified()
-                    || v6
-                        .to_ipv4_mapped()
-                        .is_some_and(|v4| v4.is_loopback() || v4.is_private())
+                    || v6.to_ipv4_mapped().is_some_and(is_allowed_v4_http)
             }
         };
     }
-    !clean.contains('.')
+    if !lower.contains('.') {
+        return !lower.is_empty();
+    }
+    matches!(
+        lower.as_str(),
+        s if s.ends_with(".local")
+            || s.ends_with(".internal")
+            || s.ends_with(".lan")
+            || s.ends_with(".home")
+            || s.ends_with(".home.arpa")
+            || s.ends_with(".ts.net")
+    )
 }
 
 /// Canonical POSIX absolute path check (no trailing slash, no `.` or `..` segments).
@@ -382,5 +392,35 @@ pub fn as_finite_f64(v: Option<&Value>) -> Option<f64> {
     match v {
         Some(Value::Number(n)) => n.as_f64().filter(|x| x.is_finite()),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn upstream_http_allowlist_blocks_link_local_and_public_allows_private_cgnat_and_internal_dns() {
+        // Allowed plaintext http hosts
+        assert!(validate_service_url("radarr", "http://127.0.0.1:7878/api/v3").is_ok());
+        assert!(validate_service_url("radarr", "http://localhost:7878/api/v3").is_ok());
+        assert!(validate_service_url("radarr", "http://192.168.1.10:7878/api/v3").is_ok());
+        assert!(validate_service_url("radarr", "http://10.0.0.5:7878/api/v3").is_ok());
+        assert!(validate_service_url("radarr", "http://172.16.5.4:7878/api/v3").is_ok());
+        assert!(validate_service_url("sonarr", "http://100.64.0.1:8989/api/v3").is_ok());
+        assert!(validate_service_url("sonarr", "http://sonarr:8989/api/v3").is_ok());
+        assert!(validate_service_url("radarr", "http://radarr.local:7878/api/v3").is_ok());
+        assert!(validate_service_url("sonarr", "http://sonarr.ts.net:8989/api/v3").is_ok());
+        assert!(validate_service_url("tautulli", "http://tautulli.internal:8181/api/v2").is_ok());
+
+        // Blocked plaintext http hosts
+        assert!(validate_service_url("radarr", "http://169.254.169.254/api/v3").is_err());
+        assert!(validate_service_url("radarr", "http://0.0.0.0:7878/api/v3").is_err());
+        assert!(validate_service_url("radarr", "http://[::]:7878/api/v3").is_err());
+        assert!(validate_service_url("radarr", "http://[fe80::1]:7878/api/v3").is_err());
+        assert!(validate_service_url("radarr", "http://radarr.example.com:7878/api/v3").is_err());
+
+        // HTTPS allowed for any valid host
+        assert!(validate_service_url("radarr", "https://radarr.example.com/api/v3").is_ok());
     }
 }

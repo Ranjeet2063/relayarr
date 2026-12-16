@@ -34,8 +34,10 @@ services:
     entrypoint: [caddy, run, --config, /etc/caddy/Caddyfile, --adapter, caddyfile]
     tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
     ports:
-      # Bind to localhost when behind a reverse proxy, or "8787:8787" for direct LAN IP access
+      # Data plane. Publish 8787:8787 instead of loopback for direct LAN IP access.
+      # 8790 is the admin UI. Do not allow the Seerr host to reach it.
       - "127.0.0.1:8787:8787"
+      - "127.0.0.1:8790:8790"
     volumes:
       - ./Caddyfile.hardened:/etc/caddy/Caddyfile:ro
     environment:
@@ -64,6 +66,7 @@ services:
     environment:
       RELAY_BIND: "0.0.0.0"
       RELAY_PORT: "8787"
+      RELAY_ADMIN_PORT: "8790"
       RELAYARR_STATE_DIR: "/var/lib/relayarr"
       RELAYARR_ADMIN_KEY_FILE: "/run/secrets/admin-key"
       RELAYARR_ADMIN_SECRET_FILE: "/run/secrets/admin-secret"
@@ -100,7 +103,7 @@ services:
       MCP_TRANSPORT: "streamable-http"
       MCP_HOST: "0.0.0.0"
       MCP_PORT: "8788"
-      RELAYARR_ADMIN_BASE_URL: "http://forwarder:8787"
+      RELAYARR_ADMIN_BASE_URL: "http://forwarder:8790"
       RELAYARR_ADMIN_KEY_FILE: "/run/secrets/admin-key"
     volumes:
       - ./secrets:/run/secrets:ro

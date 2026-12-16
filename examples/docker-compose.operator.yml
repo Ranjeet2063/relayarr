@@ -35,6 +35,9 @@ services:
     environment:
       RELAY_BIND: '0.0.0.0'
       RELAY_PORT: '8787'
+      # Admin UI and /admin/api. Point the reverse proxy /admin route here.
+      # Seerr stays on 8787 (/radarr, /sonarr, /tautulli).
+      RELAY_ADMIN_PORT: '8790'
       RADARR_URL: http://127.0.0.1:17878/api/v3
       SONARR_URL: http://127.0.0.1:18989/api/v3
       TAUTULLI_URL: http://127.0.0.1:18181/api/v2
@@ -89,7 +92,7 @@ services:
       MCP_TRANSPORT: streamable-http
       MCP_HOST: "0.0.0.0"
       MCP_PORT: "8788"
-      RELAYARR_ADMIN_BASE_URL: http://relayarr-private:8787
+      RELAYARR_ADMIN_BASE_URL: http://relayarr-private:8790
       RELAYARR_ADMIN_KEY_FILE: /run/secrets/admin-key
     volumes:
       - ${RELAYARR_SECRETS_DIR:-./secrets}:/run/secrets:ro

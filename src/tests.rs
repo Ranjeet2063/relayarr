@@ -16,7 +16,7 @@ use tempfile::TempDir;
 use tower::ServiceExt;
 
 use crate::actions::{classify_request, is_allowed_in, should_notify_denied_in};
-use crate::admin::{build_router, extract_arr_target, route_template};
+use crate::admin::{build_admin_router, build_data_router, build_router, extract_arr_target, route_template};
 use crate::api_keys::ApiKeyStore;
 use crate::audit::{humanize_reason, AuditLog, AuditMeta, AuditQuery};
 use crate::auth::{
@@ -1195,4 +1195,219 @@ async fn test_initial_password_and_audit_offset() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
+}
+
+fn admin_only_env(dir: &TempDir, admin_port: Option<&str>) -> (HashMap<String, String>, String) {
+    let admin_key = "A".repeat(40);
+    let mut env = HashMap::new();
+    env.insert(
+        "RELAYARR_STATE_DIR".into(),
+        dir.path().to_string_lossy().to_string(),
+    );
+    env.insert(
+        "RELAYARR_ADMIN_KEY_FILE".into(),
+        write_secret(dir, "admin", &admin_key),
+    );
+    env.insert("RELAY_PORT".into(), "8787".into());
+    if let Some(port) = admin_port {
+        env.insert("RELAY_ADMIN_PORT".into(), port.to_string());
+    }
+    (env, admin_key)
+}
+
+async fn oneshot_status(app: &Router, uri: &str) -> StatusCode {
+    app.clone()
+        .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+        .await
+        .unwrap()
+        .status()
+}
+
+async fn read_json(resp: axum::http::Response<Body>) -> Value {
+    serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap()
+}
+
+#[test]
+fn test_parse_listeners_admin_port() {
+    let mut env = HashMap::new();
+    let plan = super::parse_listeners(&env).unwrap();
+    assert!(plan.admin.is_none());
+    assert_eq!(plan.data.port(), 8787);
+
+    env.insert("RELAY_ADMIN_PORT".into(), "8787".into());
+    assert!(super::parse_listeners(&env).unwrap().admin.is_none());
+
+    env.insert("RELAY_ADMIN_PORT".into(), "".into());
+    assert!(super::parse_listeners(&env).unwrap().admin.is_none());
+
+    env.insert("RELAY_ADMIN_PORT".into(), "8790".into());
+    let plan = super::parse_listeners(&env).unwrap();
+    assert_eq!(plan.admin.unwrap().port(), 8790);
+    assert_eq!(plan.admin.unwrap().ip().to_string(), "127.0.0.1");
+    assert_eq!(plan.data.port(), 8787);
+
+    env.insert("RELAY_ADMIN_BIND".into(), "0.0.0.0".into());
+    let plan = super::parse_listeners(&env).unwrap();
+    assert_eq!(plan.admin.unwrap().ip().to_string(), "0.0.0.0");
+    assert_eq!(plan.data.ip().to_string(), "127.0.0.1");
+
+    env.insert("RELAY_ADMIN_PORT".into(), "0".into());
+    assert!(super::parse_listeners(&env).is_err());
+}
+
+#[tokio::test]
+async fn test_admin_port_equal_to_data_port_stays_combined() {
+    let dir = TempDir::new().unwrap();
+    let (env, _) = admin_only_env(&dir, Some("8787"));
+    let state = GatewayState::new(env).expect("equal ports");
+    assert!(!state.current().runtime.listeners_split);
+}
+
+#[tokio::test]
+async fn test_single_listener_serves_both_planes() {
+    let dir = TempDir::new().unwrap();
+    let (env, admin_key) = admin_only_env(&dir, None);
+    let state = Arc::new(GatewayState::new(env).expect("single listener"));
+    assert!(!state.current().runtime.listeners_split);
+    let app = build_router(state);
+
+    assert_eq!(oneshot_status(&app, "/healthz").await, StatusCode::OK);
+    assert_eq!(
+        oneshot_status(&app, "/radarr/api/v3/system/status").await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert_eq!(
+        oneshot_status(&app, "/sonarr/api/v3/system/status").await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert_eq!(
+        oneshot_status(&app, "/tautulli/api/v2").await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/admin/api/status")
+                .header("X-Relayarr-Admin-Key", &admin_key)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_ne!(resp.status(), StatusCode::NOT_FOUND);
+
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .uri("/admin/api/seerr/servers")
+                .header("X-Relayarr-Admin-Key", &admin_key)
+                .header("host", "relayarr.example.com")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = read_json(resp).await;
+    assert!(body["error"].is_null());
+    assert_eq!(body["target"]["radarr"]["hostname"], json!("relayarr.example.com"));
+    assert_eq!(body["target"]["radarr"]["port"], json!(80));
+    assert_eq!(body["target"]["radarr"]["urlBase"], json!("/radarr"));
+}
+
+#[tokio::test]
+async fn test_split_listeners_isolate_planes() {
+    let dir = TempDir::new().unwrap();
+    let (env, admin_key) = admin_only_env(&dir, Some("8790"));
+    let state = Arc::new(GatewayState::new(env).expect("split gateway"));
+    assert!(state.current().runtime.listeners_split);
+
+    let data = build_data_router(Arc::clone(&state));
+    let admin = build_admin_router(state);
+
+    for uri in ["/", "/admin", "/admin/ui/", "/admin/api/status"] {
+        assert_eq!(
+            oneshot_status(&data, uri).await,
+            StatusCode::NOT_FOUND,
+            "{uri} on the data plane"
+        );
+    }
+    assert_eq!(oneshot_status(&data, "/healthz").await, StatusCode::OK);
+    assert_eq!(
+        oneshot_status(&data, "/radarr/api/v3/system/status").await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+
+    for uri in [
+        "/radarr/api/v3/system/status",
+        "/sonarr/api/v3/system/status",
+        "/tautulli/api/v2",
+    ] {
+        assert_eq!(
+            oneshot_status(&admin, uri).await,
+            StatusCode::NOT_FOUND,
+            "{uri} on the admin plane"
+        );
+    }
+    assert_eq!(oneshot_status(&admin, "/healthz").await, StatusCode::OK);
+    assert_eq!(oneshot_status(&admin, "/").await, StatusCode::FOUND);
+
+    let resp = admin
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/admin/api/seerr/servers")
+                .header("X-Relayarr-Admin-Key", &admin_key)
+                .header("host", "relayarr.example.com")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = read_json(resp).await;
+    let err = body["error"].as_str().unwrap_or("");
+    assert!(
+        err.contains("Seerr service URL"),
+        "expected split-mode service URL error, got {body}"
+    );
+    assert!(body["target"].as_object().unwrap().is_empty());
+
+    let resp = admin
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri("/admin/api/settings")
+                .header("X-Relayarr-Admin-Key", &admin_key)
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"app":{"service_url":"https://relay.example.com:8787"}}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK, "{}", read_json(resp).await);
+
+    let resp = admin
+        .oneshot(
+            Request::builder()
+                .uri("/admin/api/seerr/servers")
+                .header("X-Relayarr-Admin-Key", &admin_key)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = read_json(resp).await;
+    assert!(body["error"].is_null(), "{body}");
+    assert_eq!(body["target"]["radarr"]["hostname"], json!("relay.example.com"));
+    assert_eq!(body["target"]["radarr"]["port"], json!(8787));
+    assert_eq!(body["target"]["radarr"]["useSsl"], json!(true));
+    assert_eq!(body["target"]["radarr"]["urlBase"], json!("/radarr"));
+    assert_eq!(body["target"]["sonarr"]["urlBase"], json!("/sonarr"));
+    assert_eq!(body["target"]["tautulli"]["urlBase"], json!("/tautulli"));
 }

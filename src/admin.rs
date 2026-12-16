@@ -2745,6 +2745,7 @@ async fn build_settings_view(rt: &GatewayRuntime, headers: &HeaderMap, uri: &Uri
     if let Some(a) = view["app"].as_object_mut() {
         a.insert("detected_url".into(), Value::String(detected));
         a.insert("effective_url".into(), Value::String(effective_url));
+        a.insert("listeners_split".into(), Value::Bool(rt.listeners_split));
     }
     view["runtime_effective"] = json!({
         "radarr_timeout": rt.radarr.as_ref().map(|r| r.request_timeout),
@@ -3291,40 +3292,57 @@ struct SeerrTarget {
     api_key: String,
 }
 
-fn seerr_target(rt: &GatewayRuntime, headers: &HeaderMap, uri: &Uri, service: &str) -> SeerrTarget {
+fn seerr_target(
+    rt: &GatewayRuntime,
+    headers: &HeaderMap,
+    uri: &Uri,
+    service: &str,
+) -> Result<SeerrTarget, String> {
     let snap = rt.settings_store.snapshot();
+    let service_url = snap["app"]
+        .get("service_url")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .trim_end_matches('/')
+        .to_string();
     let app_url = snap["app"]
         .get("url")
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .trim()
+        .trim_end_matches('/')
         .to_string();
-    let (scheme, host, port, prefix) = if !app_url.is_empty() {
-        if let Ok(u) = Url::parse(&app_url) {
-            let sc = u.scheme().to_string();
-            let h = u.host_str().unwrap_or("").to_string();
-            let p = u.port().unwrap_or(if sc == "https" { 443 } else { 80 });
-            let pref = u.path().trim_end_matches('/').to_string();
-            (sc, h, p, pref)
-        } else {
-            ("https".to_string(), String::new(), 443, String::new())
-        }
+    let base = if !service_url.is_empty() {
+        service_url
+    } else if rt.listeners_split {
+        return Err(
+            "Set the Seerr service URL before enrolling Seerr. The Application URL is the admin origin and is not used while the admin port is separate."
+                .to_string(),
+        );
+    } else if !app_url.is_empty() {
+        app_url
     } else {
-        let proto = request_scheme(headers, uri).to_string();
+        let proto = request_scheme(headers, uri);
         let hostport = headers
             .get("x-forwarded-host")
             .or_else(|| headers.get(http::header::HOST))
             .and_then(|v| v.to_str().ok())
             .or_else(|| uri.authority().map(|a| a.as_str()))
             .unwrap_or("");
-        if let Ok(u) = Url::parse(&format!("{proto}://{hostport}")) {
-            let h = u.host_str().unwrap_or("").to_string();
-            let p = u.port().unwrap_or(if proto == "https" { 443 } else { 80 });
-            (proto, h, p, String::new())
-        } else {
-            (proto, String::new(), 443, String::new())
+        if hostport.is_empty() {
+            return Err("Seerr service URL is not set and the request has no Host".to_string());
         }
+        format!("{proto}://{hostport}")
     };
+    let u = Url::parse(&base).map_err(|_| "Seerr service URL is not a valid absolute URL".to_string())?;
+    let scheme = u.scheme().to_string();
+    let host = u.host_str().unwrap_or("").to_string();
+    if host.is_empty() {
+        return Err("Seerr service URL is missing a host".to_string());
+    }
+    let port = u.port().unwrap_or(if scheme == "https" { 443 } else { 80 });
+    let prefix = u.path().trim_end_matches('/').to_string();
     let mount = match service {
         "radarr" => "/radarr",
         "sonarr" => "/sonarr",
@@ -3341,13 +3359,13 @@ fn seerr_target(rt: &GatewayRuntime, headers: &HeaderMap, uri: &Uri, service: &s
             _ => String::new(),
         }
     };
-    SeerrTarget {
+    Ok(SeerrTarget {
         hostname: host,
         port,
         use_ssl: scheme == "https",
         url_base: format!("{prefix}{mount}"),
         api_key,
-    }
+    })
 }
 
 fn norm_base(v: &str) -> String {
@@ -3428,9 +3446,42 @@ async fn ep_seerr_servers(
         }
     }
     let configured = !url.is_empty() && !key.is_empty();
-    let t_radarr = seerr_target(rt, &headers, &uri, "radarr");
-    let t_sonarr = seerr_target(rt, &headers, &uri, "sonarr");
-    let t_tautulli = seerr_target(rt, &headers, &uri, "tautulli");
+    let t_radarr = match seerr_target(rt, &headers, &uri, "radarr") {
+        Ok(t) => t,
+        Err(msg) => {
+            return Json(json!({
+                "configured": configured,
+                "target": {},
+                "error": msg,
+                "services": {},
+            }))
+            .into_response();
+        }
+    };
+    let t_sonarr = match seerr_target(rt, &headers, &uri, "sonarr") {
+        Ok(t) => t,
+        Err(msg) => {
+            return Json(json!({
+                "configured": configured,
+                "target": {},
+                "error": msg,
+                "services": {},
+            }))
+            .into_response();
+        }
+    };
+    let t_tautulli = match seerr_target(rt, &headers, &uri, "tautulli") {
+        Ok(t) => t,
+        Err(msg) => {
+            return Json(json!({
+                "configured": configured,
+                "target": {},
+                "error": msg,
+                "services": {},
+            }))
+            .into_response();
+        }
+    };
 
     let target_pub = |t: &SeerrTarget| {
         json!({
@@ -3511,7 +3562,10 @@ async fn ep_seerr_auto_configure(
     let mut results = Map::new();
 
     for svc in &services {
-        let target = seerr_target(rt, &headers, &uri, svc);
+        let target = match seerr_target(rt, &headers, &uri, svc) {
+            Ok(t) => t,
+            Err(msg) => return json_err(StatusCode::CONFLICT, &msg),
+        };
         let target_body = json!({
             "hostname": target.hostname,
             "port": target.port,
@@ -3918,9 +3972,18 @@ async fn ep_not_found() -> Response {
 
 // ---------------- Router construction ----------------
 
-pub fn build_router(state: Arc<GatewayState>) -> Router {
-    Router::new()
-        .route("/", get(handle_root).head(handle_root))
+fn finish_router(router: Router<Arc<GatewayState>>, state: Arc<GatewayState>) -> Router {
+    router
+        .fallback(ep_not_found)
+        .layer(middleware::from_fn_with_state(
+            Arc::clone(&state),
+            audit_middleware,
+        ))
+        .with_state(state)
+}
+
+fn data_routes(router: Router<Arc<GatewayState>>) -> Router<Arc<GatewayState>> {
+    router
         .route("/healthz", get(handle_healthz))
         .route("/radarr", any(handle_radarr))
         .route("/radarr/{*path}", any(handle_radarr))
@@ -3928,6 +3991,11 @@ pub fn build_router(state: Arc<GatewayState>) -> Router {
         .route("/sonarr/{*path}", any(handle_sonarr))
         .route("/tautulli", any(handle_tautulli))
         .route("/tautulli/{*path}", any(handle_tautulli))
+}
+
+fn admin_routes(router: Router<Arc<GatewayState>>) -> Router<Arc<GatewayState>> {
+    router
+        .route("/", get(handle_root).head(handle_root))
         // Admin Auth
         .route("/admin/api/auth/session", get(ep_session))
         .route("/admin/api/auth/setup", post(ep_auth_setup))
@@ -3981,10 +4049,22 @@ pub fn build_router(state: Arc<GatewayState>) -> Router {
         .route("/admin/ui", get(ep_ui_index))
         .route("/admin/ui/", get(ep_ui_index))
         .route("/admin/ui/{*path}", get(ep_ui_path))
-        .fallback(ep_not_found)
-        .layer(middleware::from_fn_with_state(
-            Arc::clone(&state),
-            audit_middleware,
-        ))
-        .with_state(state)
+}
+
+/// Every route on one socket. Used when `RELAY_ADMIN_PORT` is unset or equal to `RELAY_PORT`.
+pub fn build_router(state: Arc<GatewayState>) -> Router {
+    finish_router(admin_routes(data_routes(Router::new())), state)
+}
+
+/// Seerr mounts and liveness only. `/`, `/admin`, and `/admin/api` fall through to 404.
+pub fn build_data_router(state: Arc<GatewayState>) -> Router {
+    finish_router(data_routes(Router::new()), state)
+}
+
+/// Admin UI, admin API, and liveness. Seerr mounts fall through to 404.
+pub fn build_admin_router(state: Arc<GatewayState>) -> Router {
+    finish_router(
+        admin_routes(Router::new()).route("/healthz", get(handle_healthz)),
+        state,
+    )
 }

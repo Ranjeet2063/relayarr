@@ -91,8 +91,9 @@ flowchart LR
 
 | Port | Service | Exposure | Purpose |
 | :--- | :--- | :--- | :--- |
-| **`8787/tcp`** | `relayarr` (Gateway & Admin UI) | LAN IP (`8787:8787`) — or `127.0.0.1:8787` behind a reverse proxy | Serves Seerr proxy routes (`/radarr/*`, `/sonarr/*`, `/tautulli/*`), Admin UI (`/admin/ui/`), Admin API (`/admin/api/*`), and unauthenticated liveness check (`/healthz`). |
-| **`8788/tcp`** | `relayarr-mcp` *(optional sidecar)* | Private LAN / VPN / OAuth proxy only | Streamable HTTP MCP server (`relayarr mcp --transport http`, `examples/docker-compose.hardened.yml` `mcp` profile; not started by `examples/docker-compose.yml`). Defaults to loopback; set `MCP_HOST=0.0.0.0` only when container-network access is required. Not needed for Seerr traffic. |
+| **`8787/tcp`** | `relayarr` data plane | LAN IP (`8787:8787`) — or `127.0.0.1:8787` behind a reverse proxy | Seerr proxy routes (`/radarr/*`, `/sonarr/*`, `/tautulli/*`) and `/healthz`. Also serves the Admin UI and Admin API when `RELAY_ADMIN_PORT` is unset or equal to `RELAY_PORT`. |
+| **`8790/tcp`** | `relayarr` admin plane *(optional)* | Admin LAN / reverse proxy only — never the Seerr DMZ | Set `RELAY_ADMIN_PORT=8790` to serve `/`, `/admin/ui/`, and `/admin/api/*` on a separate socket. The data port then returns 404 for those paths. |
+| **`8788/tcp`** | `relayarr-mcp` *(optional sidecar)* | Private LAN / VPN / OAuth proxy only | Streamable HTTP MCP server (`relayarr mcp --transport http`, `examples/docker-compose.hardened.yml` `mcp` profile; not started by `examples/docker-compose.yml`). Defaults to loopback; set `MCP_HOST=0.0.0.0` only when container-network access is required. Not needed for Seerr traffic. The sidecar calls the admin listener (`8790` when split, otherwise `8787`). |
 | **`17878/tcp`** | Caddy forwarder *(optional hardened compose)* | Loopback (`127.0.0.1`) inside shared netns | Internal loopback proxy to Radarr (`7878`) with API-key log scrubbing. Never exposed to the host. |
 | **`18989/tcp`** | Caddy forwarder *(optional hardened compose)* | Loopback (`127.0.0.1`) inside shared netns | Internal loopback proxy to Sonarr (`8989`) with API-key log scrubbing. Never exposed to the host. |
 | **`18181/tcp`** | Caddy forwarder *(optional hardened compose)* | Loopback (`127.0.0.1`) inside shared netns | Internal loopback proxy to Tautulli (`8181`) with API-key log scrubbing. Never exposed to the host. |
@@ -108,10 +109,10 @@ Apply these rules **in order** (specific allows above the final default-deny):
 | **1** | **Seerr DMZ / VLAN** | **Relayarr** *(or reverse proxy)* | `8787/tcp` *(or `443/tcp` → `/radarr/*`, `/sonarr/*`, `/tautulli/*`)* | **Allow** | Only `*arr`/Tautulli path Seerr is permitted to reach. |
 | **2** | **Seerr DMZ / VLAN** | **Media Server** *(if local)* | `32400/tcp` *(Plex)* or `8096/tcp` *(Jellyfin/Emby)* | **Allow** | Required by Seerr for library sync & auth (pinpoint single host + port only). |
 | **3** | **Seerr DMZ / VLAN** | **Local DNS resolver** | `53/udp+tcp` | **Allow** | Name resolution for TMDB/TVDB/Plex.tv/Relayarr. |
-| **4** | **Seerr DMZ / VLAN** | **Relayarr Admin UI** | `/admin/*` *(when behind a path-aware proxy)* | **Deny** | Keeps administration completely unreachable from the DMZ. |
+| **4** | **Seerr DMZ / VLAN** | **Relayarr Admin UI** | `/admin/*` on a path-aware proxy, or `8790/tcp` when `RELAY_ADMIN_PORT` is set | **Deny** | Keeps administration unreachable from the DMZ. A path rule cannot isolate the UI while it shares the Seerr process port. |
 | **5** | **Seerr DMZ / VLAN** | **All RFC1918 / Local LAN** (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) | **Any** | **Deny** | Blocks Seerr from reaching Radarr, Sonarr, Tautulli, download clients, NAS, SSH, hypervisors, or any other LAN host. |
 | **6** | **Seerr DMZ / VLAN** | **Internet** | `443/tcp` outbound | **Allow** | TMDB, TVDB, Plex.tv, notifications, and app updates. |
-| **7** | **Admin LAN / VPN** | **Relayarr Admin UI** | `8787/tcp` *(or `443/tcp`)* → `/admin/*` | **Allow** | Protected by local admin password or OIDC PKCE SSO. |
+| **7** | **Admin LAN / VPN** | **Relayarr Admin UI** | `8790/tcp`, or `8787/tcp` / `443/tcp` → `/admin/*` on a single listener | **Allow** | Protected by local admin password or OIDC PKCE SSO. |
 | **8** | **Relayarr host** | **Radarr / Sonarr / Tautulli** | `7878`, `8989`, `8181` *(private LAN / internal Docker / HTTPS)* | **Allow** | Relayarr swaps in real backend keys only on validated, allowlisted calls. |
 | **9** | **Relayarr host** | `api.themoviedb.org` | `443/tcp` outbound | **Allow** | Read-only movie/series metadata, ratings, credits, and posters. |
 
@@ -211,7 +212,8 @@ Key hardening invariants:
 | `RELAYARR_STATE_DIR` | Default `/var/lib/relayarr` | Persistent data directory (`uid 10001`). Auto-detects fresh boot and launches the browser first-run setup screen when no auth is configured. |
 | `RELAYARR_ADMIN_PASSWORD` / `RELAYARR_ADMIN_PASSWORD_HASH` | Optional | Pre-seed the admin password (otherwise created in the browser on first boot). |
 | `RELAYARR_SEERR_KEY` / `RELAYARR_SEERR_KEY_FILE` | Optional | Pre-seed the 32+ char shared Seerr caller key (otherwise auto-generated on first boot). |
-| `RELAY_BIND` / `RELAY_PORT` | No | Bind host and port (default `127.0.0.1` / `8787`; set `RELAY_BIND=0.0.0.0` inside Docker). |
+| `RELAY_BIND` / `RELAY_PORT` | No | Data-plane bind host and port (default `127.0.0.1` / `8787`; set `RELAY_BIND=0.0.0.0` inside Docker). |
+| `RELAY_ADMIN_BIND` / `RELAY_ADMIN_PORT` | No | Optional admin listener for `/`, `/admin`, and `/admin/api`. Unset, empty, or equal to `RELAY_PORT` keeps a single listener. Example: `RELAY_ADMIN_PORT=8790`. `RELAY_ADMIN_BIND` defaults to `RELAY_BIND`. |
 | `RELAYARR_ADMIN_KEY` / `RELAYARR_ADMIN_KEY_FILE` | Optional | Full admin credential. A key file must be absolute, not a symlink, mode `0600`, owned by the process user, and a single link. |
 | `RELAYARR_ADMIN_SECRET_FILE` | Optional | Session-secret file with the same constraints. When unset, the session secret is derived from the admin key or password hash. |
 | `RELAYARR_FORWARDAUTH_SECRET_FILE` | Optional | Shared secret for reverse-proxy forward auth (`X-Relayarr-Forwardauth` plus `Remote-User` or `X-Forwarded-User`). |
@@ -229,7 +231,7 @@ Key hardening invariants:
 | `RELAYARR_OIDC_ALLOWED_USERS`, `RELAYARR_OIDC_ALLOWED_GROUPS` | Recommended w/ OIDC | Comma-separated emails/usernames/subs or groups allowed to sign in via OIDC. |
 | `RELAYARR_SMTP_HOST`, `RELAYARR_SMTP_PORT`, `RELAYARR_SMTP_USERNAME`, `RELAYARR_SMTP_PASSWORD` / `RELAYARR_SMTP_PASSWORD_FILE`, `RELAYARR_SMTP_FROM`, `RELAYARR_SMTP_TO`, `RELAYARR_SMTP_STARTTLS` | Optional | SMTP alert fallback used only when notifications have not been saved in the UI. |
 | `RELAYARR_TRUST_PROXY` | Optional | Set `true` only behind a trusted reverse proxy to read `X-Forwarded-For` for login rate limiting. |
-| `MCP_TRANSPORT`, `MCP_HOST`, `MCP_PORT`, `RELAYARR_ADMIN_BASE_URL` | MCP sidecar | `stdio` (default) or `streamable-http`, the HTTP bind (default `127.0.0.1:8788`; set `MCP_HOST=0.0.0.0` for container-network access), and the gateway URL the sidecar calls. HTTP MCP uses a static Bearer token, not OAuth. |
+| `MCP_TRANSPORT`, `MCP_HOST`, `MCP_PORT`, `RELAYARR_ADMIN_BASE_URL` | MCP sidecar | `stdio` (default) or `streamable-http`, the HTTP bind (default `127.0.0.1:8788`), and the gateway admin URL the sidecar calls (`:8790` when the admin listener is split, otherwise `:8787`). Set `MCP_HOST=0.0.0.0` only when another container must reach it. HTTP MCP uses a static Bearer token, not OAuth. |
 
 *\*All service URLs, API keys, root folders, OIDC settings, and notifications can be configured directly in the Admin UI — no `.env` file required.*
 

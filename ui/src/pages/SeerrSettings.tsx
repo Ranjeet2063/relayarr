@@ -41,14 +41,20 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
   const [revealed, setRevealed] = useState<Record<string, string>>({});
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string>("");
+  const [serviceUrl, setServiceUrl] = useState("");
 
   useEffect(() => {
     setUrl(saved.url || "");
     setApiKey("");
+    setServiceUrl(String(view?.app?.service_url || ""));
   }, [view]);
 
   const sharedSet = !!view?.gateway?.seerr_key?.set;
+  const listenersSplit = !!view?.app?.listeners_split;
+  const savedServiceUrl = String(view?.app?.service_url || "").trim().replace(/\/+$/, "");
+  const serviceMissing = listenersSplit && !savedServiceUrl;
   const appBase = String(view?.app?.url || "").trim().replace(/\/+$/, "").replace(/\/mcp$/, "") || window.location.origin;
+  const proxyBase = savedServiceUrl || (listenersSplit ? "" : appBase);
   const reachable = testedOk || !!(servers?.configured && SERVICE_ROWS.every((s) => !servers.services?.[s.id]?.error));
 
   const normalizeUrl = (v: string) => {
@@ -82,6 +88,7 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
           url: normalizeUrl(url) || null,
           ...(apiKey.trim() ? { api_key: apiKey.trim() } : {}),
         },
+        app: { service_url: normalizeUrl(serviceUrl) || null },
       });
       toast.success("Seerr settings saved");
       setApiKey("");
@@ -187,7 +194,7 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
     const allGood = isTautulli ? matched : matchedDefault;
     const repairable = isTautulli && entries.some((e) => e.pointsAtRelayarr && !e.matches);
     const matchedEntry = entries.find((e) => e.matches);
-    const canConfigure = reachable && !data.error && (isTautulli
+    const canConfigure = !serviceMissing && !servers?.error && reachable && !data.error && (isTautulli
       ? (!entries.length || repairable)
       : (!entries.length || (matched && !matchedDefault)));
     return { svc, data, entries, isTautulli, matched, matchedDefault, allGood, repairable, matchedEntry, canConfigure };
@@ -236,6 +243,24 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
               <FieldDescription>Seerr → Settings → General</FieldDescription>
             </Field>
           </div>
+          <Field>
+            <FieldLabel htmlFor="seerr-service-url">Seerr service URL</FieldLabel>
+            <Input
+              id="seerr-service-url"
+              value={serviceUrl}
+              onChange={(e) => setServiceUrl(e.target.value)}
+              placeholder={listenersSplit ? "https://relayarr.example.com:8787" : "Leave empty to use the Application URL"}
+              spellCheck={false}
+            />
+            <FieldDescription>
+              Base URL Seerr uses to reach Relayarr. Required when the admin UI listens on a separate port.
+            </FieldDescription>
+          </Field>
+          {serviceMissing && (
+            <p className="text-sm text-warning">
+              Admin UI is on a separate port. Set and save the Seerr service URL before auto-configure. The Application URL is not used for Seerr.
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" onClick={test} disabled={busy !== ""}>
               {busy === "test" ? <Loader2 className="size-4 animate-spin" /> : <PlugZap className="size-4" />} Test connection
@@ -296,6 +321,9 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
         </CardHeader>
 
         <CardContent>
+          {servers?.error && (
+            <p className="mb-3 text-sm text-warning">{String(servers.error)}</p>
+          )}
           {loadingServers && !servers ? (
             <div className="flex flex-col gap-2">
               <Skeleton className="h-16 w-full rounded-lg" />
@@ -305,7 +333,7 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
           ) : (
             <div className="divide-y overflow-hidden rounded-lg border">
               {rowStates.map(({ svc, data, entries, isTautulli, matched, matchedDefault, allGood, repairable, matchedEntry, canConfigure }) => {
-                const proxyUrl = `${appBase}${svc.mount}`;
+                const proxyUrl = proxyBase ? `${proxyBase}${svc.mount}` : "";
                 const keyService = sharedSet ? "shared" : svc.id;
                 const shownKey = revealed[svc.id] || "";
                 const isOpen = expanded[svc.id] ?? !reachable;
@@ -366,8 +394,10 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
                                 : matched && !matchedDefault
                                   ? "Added in Seerr, but not marked as the default server."
                                   : "Existing Seerr server points elsewhere — left untouched."
-                            ) : (
+                            ) : proxyUrl ? (
                               <span className="font-mono">{proxyUrl}</span>
+                            ) : (
+                              <span className="text-warning">Set the Seerr service URL first</span>
                             )}
                           </p>
                         </div>
@@ -427,16 +457,20 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
                             Proxy URL
                           </span>
                           <div className="flex items-center gap-1.5 rounded-md border bg-background px-2.5 py-1.5">
-                            <span className="min-w-0 flex-1 truncate font-mono text-xs">{proxyUrl}</span>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-xs"
-                              aria-label={`Copy ${svc.label} URL`}
-                              onClick={() => copyText(proxyUrl, `${svc.label} URL copied`, urlCopyId)}
-                            >
-                              {copiedId === urlCopyId ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
-                            </Button>
+                            <span className={cn("min-w-0 flex-1 truncate font-mono text-xs", !proxyUrl && "text-warning")}>
+                              {proxyUrl || "Set the Seerr service URL first"}
+                            </span>
+                            {proxyUrl && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                aria-label={`Copy ${svc.label} URL`}
+                                onClick={() => copyText(proxyUrl, `${svc.label} URL copied`, urlCopyId)}
+                              >
+                                {copiedId === urlCopyId ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
+                              </Button>
+                            )}
                           </div>
                         </div>
 

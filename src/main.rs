@@ -31,31 +31,76 @@ use std::time::Duration;
 
 use serde_json::json;
 
-fn parse_bind_and_port(env: &HashMap<String, String>) -> Result<SocketAddr, String> {
-    let host = env
-        .get("RELAY_BIND")
-        .map(String::as_str)
-        .unwrap_or("127.0.0.1");
-    let ip: IpAddr = if host == "localhost" {
-        IpAddr::from([127, 0, 0, 1])
+fn parse_ip(host: &str, label: &str) -> Result<IpAddr, String> {
+    if host == "localhost" {
+        Ok(IpAddr::from([127, 0, 0, 1]))
     } else {
         host.parse::<IpAddr>()
-            .map_err(|_| "Invalid RELAY_BIND".to_string())?
-    };
-    let raw_port = env.get("RELAY_PORT").map(String::as_str).unwrap_or("8787");
-    if raw_port.is_empty()
-        || raw_port.len() > 5
-        || raw_port.starts_with('0')
-        || !raw_port.bytes().all(|b| b.is_ascii_digit())
-    {
-        return Err("Invalid RELAY_PORT".to_string());
+            .map_err(|_| format!("Invalid {label}"))
     }
-    let port: u16 = raw_port
-        .parse()
+}
+
+fn parse_port(raw: &str, label: &str) -> Result<u16, String> {
+    if raw.is_empty()
+        || raw.len() > 5
+        || raw.starts_with('0')
+        || !raw.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Err(format!("Invalid {label}"));
+    }
+    raw.parse::<u16>()
         .ok()
         .filter(|&p| p >= 1)
-        .ok_or_else(|| "Invalid RELAY_PORT".to_string())?;
-    Ok(SocketAddr::new(ip, port))
+        .ok_or_else(|| format!("Invalid {label}"))
+}
+
+struct ListenPlan {
+    data: SocketAddr,
+    /// Set only when the admin listener is a different socket from the data plane.
+    admin: Option<SocketAddr>,
+}
+
+fn parse_listeners(env: &HashMap<String, String>) -> Result<ListenPlan, String> {
+    let host = env
+        .get("RELAY_BIND")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("127.0.0.1");
+    let port = parse_port(
+        env.get("RELAY_PORT")
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("8787"),
+        "RELAY_PORT",
+    )?;
+    let data = SocketAddr::new(parse_ip(host, "RELAY_BIND")?, port);
+    let admin = match env
+        .get("RELAY_ADMIN_PORT")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
+        Some(raw) => {
+            let admin_port = parse_port(raw, "RELAY_ADMIN_PORT")?;
+            if admin_port == port {
+                None
+            } else {
+                let admin_host = env
+                    .get("RELAY_ADMIN_BIND")
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(host);
+                Some(SocketAddr::new(parse_ip(admin_host, "RELAY_ADMIN_BIND")?, admin_port))
+            }
+        }
+        None => None,
+    };
+    Ok(ListenPlan { data, admin })
+}
+
+async fn watch_shutdown(mut rx: tokio::sync::watch::Receiver<bool>) {
+    if !*rx.borrow() {
+        let _ = rx.changed().await;
+    }
 }
 
 async fn run_healthcheck() -> ExitCode {
@@ -167,10 +212,10 @@ async fn main() -> ExitCode {
     };
 
     let env: HashMap<String, String> = std::env::vars().collect();
-    let bind_addr = match parse_bind_and_port(&env) {
-        Ok(a) => a,
-        Err(_) => {
-            eprintln!("Combined gateway configuration invalid.");
+    let listen = match parse_listeners(&env) {
+        Ok(plan) => plan,
+        Err(e) => {
+            eprintln!("Combined gateway configuration invalid: {e}");
             return ExitCode::from(2);
         }
     };
@@ -196,31 +241,77 @@ async fn main() -> ExitCode {
         }
     };
 
-    let router = admin::build_router(state);
-    let listener = match tokio::net::TcpListener::bind(bind_addr).await {
+    let data_listener = match tokio::net::TcpListener::bind(listen.data).await {
         Ok(l) => l,
-        Err(_) => {
-            eprintln!("Gateway startup refused; unable to bind address.");
+        Err(e) => {
+            eprintln!(
+                "Gateway startup refused; unable to bind data plane {}: {e}",
+                listen.data
+            );
             return ExitCode::from(2);
         }
     };
+    let admin_listener = if let Some(admin_addr) = listen.admin {
+        match tokio::net::TcpListener::bind(admin_addr).await {
+            Ok(l) => Some(l),
+            Err(e) => {
+                eprintln!(
+                    "Gateway startup refused; unable to bind admin plane {admin_addr}: {e}"
+                );
+                return ExitCode::from(2);
+            }
+        }
+    } else {
+        None
+    };
 
-    tracing::info!(
-        "Relayarr {} ({}) listening on {}",
-        version::VERSION,
-        version::get_revision(),
-        bind_addr
-    );
-
-    if let Err(e) = axum::serve(
-        listener,
-        router.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(shutdown_signal())
-    .await
-    {
-        eprintln!("Server error: {e}");
-        return ExitCode::FAILURE;
+    if let Some(admin_listener) = admin_listener {
+        tracing::info!(
+            "Relayarr {} ({}) data plane on {}, admin plane on {}",
+            version::VERSION,
+            version::get_revision(),
+            listen.data,
+            listen.admin.unwrap_or(listen.data)
+        );
+        let (tx, rx) = tokio::sync::watch::channel(false);
+        tokio::spawn(async move {
+            shutdown_signal().await;
+            let _ = tx.send(true);
+        });
+        let data_router = admin::build_data_router(Arc::clone(&state));
+        let admin_router = admin::build_admin_router(state);
+        let data_serve = axum::serve(
+            data_listener,
+            data_router.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(watch_shutdown(rx.clone()));
+        let admin_serve = axum::serve(
+            admin_listener,
+            admin_router.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(watch_shutdown(rx));
+        if let Err(e) = tokio::try_join!(data_serve, admin_serve) {
+            eprintln!("Server error: {e}");
+            return ExitCode::FAILURE;
+        }
+    } else {
+        let router = admin::build_router(state);
+        tracing::info!(
+            "Relayarr {} ({}) listening on {}",
+            version::VERSION,
+            version::get_revision(),
+            listen.data
+        );
+        if let Err(e) = axum::serve(
+            data_listener,
+            router.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(shutdown_signal())
+        .await
+        {
+            eprintln!("Server error: {e}");
+            return ExitCode::FAILURE;
+        }
     }
 
     ExitCode::SUCCESS

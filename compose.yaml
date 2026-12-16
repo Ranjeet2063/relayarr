@@ -1,103 +1,43 @@
-name: relayarr-production
-x-controls: &controls
-  image: ${RELAYARR_IMAGE:?exact tested sha256 image required}
-  pull_policy: never
-  user: '10001:10001'
-  read_only: true
-  cap_drop: [ALL]
-  security_opt: ['no-new-privileges:true']
-  pids_limit: 64
-  mem_limit: 256m
-  restart: unless-stopped
-  tmpfs: ['/tmp:rw,noexec,nosuid,size=16m']
-services:
-  forwarder:
-    <<: *controls
-    image: sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
-    # Official binary has cap_net_bind_service=ep; retain only its required bound.
-    cap_add: [NET_BIND_SERVICE]
-    entrypoint: [caddy, run, --config, /etc/caddy/Caddyfile, --adapter, caddyfile]
-    environment:
-      XDG_CONFIG_HOME: /tmp/config
-      XDG_DATA_HOME: /tmp/data
-    healthcheck: {disable: true}
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-    networks:
-      native:
-        aliases: [relayarr-private]
-    labels:
-      traefik.enable: 'false'
-  gateway:
-    <<: *controls
-    network_mode: service:forwarder
-    depends_on: [forwarder]
-    environment:
-      RELAY_BIND: '0.0.0.0'
-      RELAY_PORT: '8787'
-      RADARR_URL: http://127.0.0.1:17878/api/v3
-      SONARR_URL: http://127.0.0.1:18989/api/v3
-      TAUTULLI_URL: http://127.0.0.1:18181/api/v2
-      RADARR_CALLER_KEY_FILE: /run/secrets/radarr-caller
-      SONARR_CALLER_KEY_FILE: /run/secrets/sonarr-caller
-      TAUTULLI_CALLER_KEY_FILE: /run/secrets/tautulli-caller
-      RADARR_KEY_FILE: /run/secrets/radarr-backend
-      SONARR_KEY_FILE: /run/secrets/sonarr-backend
-      TAUTULLI_KEY_FILE: /run/secrets/tautulli-backend
-      TMDB_KEY_FILE: /run/secrets/tmdb
-      RADARR_POLICY_FILE: /app/config/policy.json
-      RADARR_STATE_FILE: /var/lib/relayarr/radarr.db
-      SONARR_STATE_FILE: /var/lib/relayarr/sonarr.db
-      RADARR_ROOT_FOLDERS: ${RADARR_ROOT_FOLDERS:?required}
-      SONARR_ROOT_FOLDERS: ${SONARR_ROOT_FOLDERS:?required}
-      SONARR_TIMEOUT: ${SONARR_TIMEOUT:-15}
-      RELAYARR_ADMIN_KEY_FILE: ${RELAYARR_ADMIN_KEY_FILE:-}
-      RELAYARR_ADMIN_SECRET_FILE: ${RELAYARR_ADMIN_SECRET_FILE:-}
-      RELAYARR_ADMIN_PASSWORD_HASH: ${RELAYARR_ADMIN_PASSWORD_HASH:-}
-      RELAYARR_FORWARDAUTH_SECRET_FILE: ${RELAYARR_FORWARDAUTH_SECRET_FILE:-}
-      RELAYARR_OIDC_ISSUER: ${RELAYARR_OIDC_ISSUER:-}
-      RELAYARR_OIDC_AUDIENCE: ${RELAYARR_OIDC_AUDIENCE:-}
-      RELAYARR_OIDC_CLIENT_ID: ${RELAYARR_OIDC_CLIENT_ID:-}
-      RELAYARR_RULES_FILE: ${RELAYARR_RULES_FILE:-}
-      RELAYARR_SMTP_HOST: ${RELAYARR_SMTP_HOST:-}
-      RELAYARR_SMTP_PORT: ${RELAYARR_SMTP_PORT:-587}
-      RELAYARR_SMTP_USERNAME: ${RELAYARR_SMTP_USERNAME:-}
-      RELAYARR_SMTP_PASSWORD_FILE: ${RELAYARR_SMTP_PASSWORD_FILE:-}
-      RELAYARR_SMTP_FROM: ${RELAYARR_SMTP_FROM:-}
-      RELAYARR_SMTP_TO: ${RELAYARR_SMTP_TO:-}
-      RELAYARR_SMTP_STARTTLS: ${RELAYARR_SMTP_STARTTLS:-true}
-      RELAYARR_SETTINGS_FILE: ${RELAYARR_SETTINGS_FILE:-}
-      RELAYARR_SEERR_KEY_FILE: ${RELAYARR_SEERR_KEY_FILE:-}
-    volumes:
-      - ${RELAYARR_SECRETS_DIR:-./secrets}:/run/secrets:ro
-      - ${RELAYARR_STATE_DIR:-./state}:/var/lib/relayarr:rw
-    labels:
-      traefik.enable: 'false'
-  mcp:
-    <<: *controls
-    # The image HEALTHCHECK probes the gateway on :8787. This process listens
-    # on :8788, so a TCP connect is the liveness check. Any HTTP route 404s
-    # on `/` and would keep the container unhealthy while the server is up.
-    healthcheck:
-      test: ["CMD", "/usr/local/bin/relayarr", "--tcp-check", "127.0.0.1:8788"]
-      interval: 30s
-      timeout: 3s
-      retries: 3
-      start_period: 5s
-    entrypoint: ["/usr/local/bin/relayarr", "mcp"]
-    environment:
-      MCP_TRANSPORT: streamable-http
-      MCP_HOST: "0.0.0.0"
-      MCP_PORT: "8788"
-      RELAYARR_ADMIN_BASE_URL: http://relayarr-private:8787
-      RELAYARR_ADMIN_KEY_FILE: /run/secrets/admin-key
-      RELAYARR_PUBLIC_BASE_URL: ${RELAYARR_PUBLIC_BASE_URL:-https://relayarr.example.com}
-    volumes:
-      - ${RELAYARR_SECRETS_DIR:-./secrets}:/run/secrets:ro
-    networks:
-      native: {}
+# Zero-config Relayarr quickstart:
+#   docker compose up -d
+# Then open http://<your-host-ip>:8787/admin/ui/ to create your admin password
+# and connect Radarr, Sonarr, TMDB, Tautulli (optional), and Seerr.
+#
+# Network isolation note:
+#   Run Relayarr on your internal *arr host (NOT on your Seerr DMZ host).
+#   Never attach Seerr to your *arr Docker network — allow Seerr to reach ONLY
+#   Relayarr (:8787 or :443 via reverse proxy) across your firewall.
 
-networks:
-  native:
-    external: true
-    name: ${RELAYARR_DOCKER_NETWORK:-relayarr-net}
+services:
+  relayarr:
+    image: ghcr.io/yodie98/relayarr:latest
+    container_name: relayarr
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 256m
+    restart: unless-stopped
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
+    ports:
+      # Direct LAN IP access (change to "127.0.0.1:8787:8787" if behind a reverse proxy on this host)
+      - "8787:8787"
+    environment:
+      RELAY_BIND: "0.0.0.0"
+      RELAY_PORT: "8787"
+      RELAYARR_STATE_DIR: "/var/lib/relayarr"
+    volumes:
+      # Named volume automatically inherits uid/gid 10001 ownership from the image (no mkdir/chown needed)
+      - relayarr_data:/var/lib/relayarr:rw
+    # Optional: attach Relayarr (NEVER Seerr) to your internal *arr Docker network
+    # so Relayarr can reach http://radarr:7878/api/v3 and http://sonarr:8989/api/v3 directly.
+    # networks:
+    #   - arr_internal
+
+volumes:
+  relayarr_data:
+
+# networks:
+#   arr_internal:
+#     external: true

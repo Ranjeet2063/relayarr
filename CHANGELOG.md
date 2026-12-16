@@ -61,4 +61,4 @@
   - Redesigned Seerr Server Routing, Notifications (Discord, Ntfy, Generic Webhook, SMTP), API Keys, and OIDC / Local Auth settings pages.
   - `⌘K` / `Ctrl+K` Command Palette with live Radarr/Sonarr title search directly into Rules Preview.
 - **Setup Mode & Optional Services**: Boot straight into the Admin UI with just `RELAYARR_STATE_DIR` and `RELAYARR_ADMIN_PASSWORD`; Tautulli (and Radarr/Sonarr during initial setup) are optional.
-- **MCP Server**: Built-in Model Context Protocol server (`quality_relay.mcp_server`) supporting stdio and Streamable HTTP with scoped API keys.
+- **MCP Server**: Built-in Model Context Protocol server (`relayarr mcp`) supporting stdio and Streamable HTTP with scoped API keys.

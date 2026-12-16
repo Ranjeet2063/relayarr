@@ -141,7 +141,8 @@ pub fn tools_list() -> Vec<Value> {
             "url": {"type": "string"},
             "key": {"type": "string"}
         }), &["service"], true, false),
-        tool_def("relayarr_restart_gateway", "Hot-reload / restart the gateway runtime in place.", json!({}), &[], false, true),
+        tool_def("relayarr_reload_gateway", "Hot-reload the gateway runtime in place.", json!({}), &[], false, true),
+        tool_def("relayarr_restart_gateway", "Alias for relayarr_reload_gateway (hot-reloads the gateway runtime in place).", json!({}), &[], false, true),
         tool_def("relayarr_rules_list", "List visual upgrade rules for a service (radarr|sonarr).", json!({
             "service": {"type": "string"}
         }), &["service"], true, false),
@@ -240,7 +241,7 @@ async fn call_tool(
             }
             client.request(Method::POST, "/admin/api/settings/test", Some(&body), None, k).await
         }
-        "relayarr_restart_gateway" => {
+        "relayarr_reload_gateway" | "relayarr_restart_gateway" => {
             client.request(Method::POST, "/admin/api/system/restart", Some(&json!({})), None, k).await
         }
         "relayarr_rules_list" => {

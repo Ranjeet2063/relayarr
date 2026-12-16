@@ -90,7 +90,7 @@ flowchart LR
 | Port | Service | Exposure | Purpose |
 | :--- | :--- | :--- | :--- |
 | **`8787/tcp`** | `relayarr` (Gateway & Admin UI) | LAN IP (`8787:8787`) — or `127.0.0.1:8787` behind a reverse proxy | Serves Seerr proxy routes (`/radarr/*`, `/sonarr/*`, `/tautulli/*`), Admin UI (`/admin/ui/`), Admin API (`/admin/api/*`), and unauthenticated liveness check (`/healthz`). |
-| **`8788/tcp`** | `relayarr-mcp` *(optional)* | Private LAN / VPN / OAuth proxy only | Streamable HTTP MCP server for AI assistants. Not needed for Seerr traffic. |
+| **`8788/tcp`** | `relayarr-mcp` *(optional sidecar)* | Private LAN / VPN / OAuth proxy only | Streamable HTTP MCP server (`relayarr mcp --transport http`, `examples/docker-compose.hardened.yml` `mcp` profile; not started by `examples/docker-compose.yml`). Not needed for Seerr traffic. |
 | **`17878/tcp`** | Caddy forwarder *(optional hardened compose)* | Loopback (`127.0.0.1`) inside shared netns | Internal loopback proxy to Radarr (`7878`) with API-key log scrubbing. Never exposed to the host. |
 | **`18989/tcp`** | Caddy forwarder *(optional hardened compose)* | Loopback (`127.0.0.1`) inside shared netns | Internal loopback proxy to Sonarr (`8989`) with API-key log scrubbing. Never exposed to the host. |
 | **`18181/tcp`** | Caddy forwarder *(optional hardened compose)* | Loopback (`127.0.0.1`) inside shared netns | Internal loopback proxy to Tautulli (`8181`) with API-key log scrubbing. Never exposed to the host. |
@@ -211,6 +211,7 @@ Key hardening invariants:
 | `RELAY_BIND` / `RELAY_PORT` | No | Bind host and port (default `127.0.0.1` / `8787`; set `RELAY_BIND=0.0.0.0` inside Docker). |
 | `RELAYARR_PUBLIC_BASE_URL` | Optional | Public HTTPS base URL (e.g. `https://relayarr.example.com`) for OIDC redirects & MCP OAuth metadata. |
 | `RADARR_URL`, `RADARR_KEY_FILE`, `RADARR_ROOT_FOLDERS` | Optional* | Pre-seed Radarr upstream URL, backend API key file, and JSON array of allowed root folders. |
+| `RADARR_POLICY_FILE` | Default `/app/config/policy.json` | Optional TMDB ID allowlist (`{"version":"...", "approved_4k_tmdb_ids":[...]}`) checked by the `In approved snapshot` rule condition. The baked-in image file is a 3-title demo (`13377`, `27205`, `533535`); mount your own file to use that condition in production. |
 | `SONARR_URL`, `SONARR_KEY_FILE`, `SONARR_ROOT_FOLDERS` | Optional* | Pre-seed Sonarr upstream URL, backend API key file, and JSON array of allowed root folders. |
 | `TAUTULLI_URL`, `TAUTULLI_KEY_FILE` | Optional | Pre-seed optional Tautulli upstream URL and backend API key file. |
 | `TMDB_KEY_FILE` | Optional* | Pre-seed TMDB v3 read-only API key file. |

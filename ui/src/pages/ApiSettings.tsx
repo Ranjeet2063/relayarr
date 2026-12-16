@@ -43,6 +43,15 @@ export function ApiSettingsSection({ view }: { view: any }) {
   const [showRevoked, setShowRevoked] = useState(false);
 
   const appBase = String(view?.app?.effective_url || view?.app?.url || "").trim().replace(/\/+$/, "").replace(/\/mcp$/, "") || window.location.origin;
+  const mcpEndpoint = (() => {
+    try {
+      const u = new URL(appBase);
+      if (u.port === "8787") u.port = "8788";
+      return `${u.origin}/mcp`;
+    } catch {
+      return `${appBase}/mcp`;
+    }
+  })();
 
   async function load() {
     try {
@@ -293,7 +302,7 @@ export function ApiSettingsSection({ view }: { view: any }) {
         <CardContent className="grid gap-3 sm:grid-cols-2">
           {[
             { id: "rest", label: "Admin REST API", value: `${appBase}/admin/api` },
-            { id: "mcp", label: "MCP server", value: `${appBase}/mcp` },
+            { id: "mcp", label: "MCP server (optional :8788 sidecar)", value: mcpEndpoint },
           ].map((item) => (
             <div key={item.id} className="min-w-0 space-y-1">
               <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{item.label}</span>

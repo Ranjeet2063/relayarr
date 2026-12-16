@@ -24,7 +24,7 @@ const SERVICES: Record<string, { title: string; desc: string; urlField: string; 
   radarr: { title: "Radarr", desc: "Movie backend API (/api/v3)", urlField: "url", keyField: "backend_key", urlLabel: "Radarr URL", keyLabel: "Radarr API Key", iconSrc: "/admin/ui/icons/radarr.ico", timeouts: [["radarr_timeout", "Request timeout (seconds)"]] },
   sonarr: { title: "Sonarr", desc: "Series backend API (/api/v3)", urlField: "url", keyField: "backend_key", urlLabel: "Sonarr URL", keyLabel: "Sonarr API Key", iconSrc: "/admin/ui/icons/sonarr.ico", timeouts: [["sonarr_timeout", "Request timeout (seconds)"]] },
   tautulli: { title: "Tautulli", desc: "Playback stats API (/api/v2)", urlField: "url", keyField: "backend_key", urlLabel: "Tautulli URL", keyLabel: "Tautulli API Key", iconSrc: "/admin/ui/icons/tautulli.ico", timeouts: [["tautulli_timeout", "Request timeout (seconds)"]] },
-  tmdb: { title: "TMDB", desc: "Movie metadata for Radarr classification", urlField: "base_url", keyField: "api_key", urlLabel: "TMDB base URL", keyLabel: "TMDB API Key", iconSrc: "/admin/ui/icons/tmdb.ico", timeouts: [] },
+  tmdb: { title: "TMDB", desc: "Movie & series metadata for Radarr & Sonarr rule evaluation", urlField: "base_url", keyField: "api_key", urlLabel: "TMDB base URL", keyLabel: "TMDB API Key", iconSrc: "/admin/ui/icons/tmdb.ico", timeouts: [] },
 };
 
 // Top-level Settings sections. All apps live under the Services tab;

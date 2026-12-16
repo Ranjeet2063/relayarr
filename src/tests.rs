@@ -770,8 +770,8 @@ async fn test_end_to_end_gateway_admin_adapters_and_mcp() {
     assert_eq!(set_body["reloaded"], json!(true));
     assert_eq!(set_body["settings"]["runtime_effective"]["radarr_timeout"], json!(22.0));
 
-    // Verify MCP tool registry has all 26 tools + live RPC call over HTTP
-    assert_eq!(tools_list().len(), 26);
+    // Verify MCP tool registry has all 27 tools + live RPC call over HTTP
+    assert_eq!(tools_list().len(), 27);
 
     let gw_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let gw_addr = gw_listener.local_addr().unwrap();

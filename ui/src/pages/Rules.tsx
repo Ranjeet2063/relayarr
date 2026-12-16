@@ -85,7 +85,7 @@ const FIELD_LABELS: Record<string, string> = {
   rating: "TMDB rating", votes: "TMDB votes", imdb_rating: "IMDb rating", imdb_votes: "IMDb votes",
   runtime: "Runtime (min)", popularity: "Popularity", original_language: "Original language",
   genre: "Genre", studio_id: "Studio (TMDB id)", studio: "Studio", collection_id: "Collection ID",
-  director: "Director", cast: "Cast", in_approved_snapshot: "In approved snapshot", adult: "Adult",
+  director: "Director", cast: "Cast", in_approved_snapshot: "In approved snapshot (RADARR_POLICY_FILE)", adult: "Adult",
   network: "Network", seasons_count: "Seasons", monitored_seasons_count: "Monitored seasons",
   requested_profile_id: "Requested profile",
 };

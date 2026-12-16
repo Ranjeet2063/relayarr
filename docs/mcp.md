@@ -14,14 +14,9 @@ shows this instance's MCP URL, the Bearer-admin-key auth requirement, and
 copyable config snippets for OpenCode, generic HTTP clients, and local
 stdio. The admin key itself is never displayed there.
 
-The URL shown is derived from the **application URL** configured under
-**Settings → Admin → Network** (persisted server-side in
-`settings.json`, like the instance URL in Radarr/Sonarr/Seerr settings):
-clients use `<application-url>/mcp`. When the setting is blank it falls
-back to the UI's own origin + `/mcp`. Set it explicitly
-whenever clients reach the MCP endpoint at a different host/IP than the
-admin UI (self-hosters: this is your instance-URL setting, like the
-host/port fields in Radarr/Sonarr).
+The gateway (`:8787`) does **not** serve `/mcp` directly. For HTTP MCP clients, run the optional `relayarr mcp --transport http` sidecar on port **8788** (included under `profiles: ["mcp"]` in [`examples/docker-compose.hardened.yml`](../examples/docker-compose.hardened.yml); not started by the quickstart `examples/docker-compose.yml`), or route `/mcp` to `:8788` through a reverse proxy.
+
+The URL shown in the dialog is derived from the **application URL** configured under **Settings → Admin → Network** (persisted server-side in `settings.json`): when that URL uses `:8787` (or is blank), the UI points HTTP clients at `:8788/mcp`; otherwise it appends `/mcp` for reverse-proxied deployments. Alternatively, use local stdio (`relayarr mcp` with `RELAYARR_ADMIN_BASE_URL` pointing at `:8787`), which talks directly to the gateway Admin API without the HTTP sidecar.
 
 ### The copy-paste prompt
 
@@ -33,7 +28,7 @@ knows its own config format:
 Connect to my Relayarr gateway MCP server and use it as your admin
 interface for Relayarr.
 
-Server URL: <application-url>/mcp
+Server URL: <mcp-sidecar-or-proxy-url>/mcp
 Authentication: send header `Authorization: Bearer <ADMIN_KEY>` on every
 request. This is a static bearer token (a Relayarr API key), not an
 OAuth flow — in OpenCode set `"oauth": false` and that header with the

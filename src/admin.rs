@@ -3668,13 +3668,13 @@ async fn ep_system_restart(
             "POST",
             &principal,
             "",
-            "gateway restart requested",
+            "gateway runtime reloaded",
             200,
             AuditMeta::default(),
         );
     }
     let _ = state.hot_reload();
-    Json(json!({ "ok": true, "restarting": true })).into_response()
+    Json(json!({ "ok": true, "reloaded": true, "restarting": true })).into_response()
 }
 
 // ---------------- SPA UI static file serving ----------------

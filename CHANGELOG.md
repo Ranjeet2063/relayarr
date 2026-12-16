@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.1
+
+- **Pure Rust + React repository:** Removed the legacy Python codebase, tests, and tooling (`-16,000+` lines) and promoted the Rust crate (`Cargo.toml`, `Cargo.lock`, `src/`) to the repository root.
+- **Native Rust dev mode (`relayarr dev`):** Replaced the Python dev runner and mock upstreams with a built-in `relayarr dev [--reset]` subcommand running loopback Radarr, Sonarr, Tautulli, and Seerr mocks alongside the live gateway in a single binary.
+- **Dependency upgrades:** Upgraded `base64` (`0.23`), `hmac` (`0.13`), `jsonwebtoken` (`12`), `rand` (`0.10`), `rusqlite` (`0.44` with newer bundled SQLite), `scrypt` (`0.12`), and `sha2` (`0.11`); removed unused `tower-http`; and configured grouped weekly Dependabot updates.
+
 ## v0.2.0 — Rust Backend Rewrite
 
 - **Full drop-in Rust rewrite (`relayarr` binary):** Rewrote the entire gateway, Radarr/Sonarr/Tautulli security adapters, visual rules engine, SQLite audit & deduplication journals, scrypt/session/OIDC auth, notifications (SMTP/Discord/Ntfy/Webhook), Seerr auto-configuration, Admin API, SPA static server, and 26-tool MCP server (`stdio` + Streamable HTTP) in memory-safe Rust (`axum`, `tokio`, `reqwest`/`rustls`, bundled `rusqlite`, `arc-swap`).

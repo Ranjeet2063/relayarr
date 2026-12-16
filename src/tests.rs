@@ -645,7 +645,8 @@ async fn test_end_to_end_gateway_admin_adapters_and_mcp() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let sbody: Value = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
-    assert_eq!(sbody["version"], json!("0.2.0"));
+    assert_eq!(crate::version::VERSION, env!("CARGO_PKG_VERSION"));
+    assert_eq!(sbody["version"], json!(crate::version::VERSION));
     assert_eq!(sbody["configured_services"]["radarr"], json!(true));
 
     // Create a read-only API key and verify GET works while POST returns 403
@@ -727,7 +728,7 @@ async fn test_end_to_end_gateway_admin_adapters_and_mcp() {
     let init_resp = handle_rpc(&mcp_client, &json!({"jsonrpc":"2.0","id":1,"method":"initialize"}), None)
         .await
         .unwrap();
-    assert_eq!(init_resp["result"]["serverInfo"]["version"], json!("0.2.0"));
+    assert_eq!(init_resp["result"]["serverInfo"]["version"], json!(crate::version::VERSION));
 
     let call_resp = handle_rpc(
         &mcp_client,
@@ -737,7 +738,7 @@ async fn test_end_to_end_gateway_admin_adapters_and_mcp() {
     .await
     .unwrap();
     assert_eq!(call_resp["result"]["isError"], json!(false));
-    assert_eq!(call_resp["result"]["structuredContent"]["version"], json!("0.2.0"));
+    assert_eq!(call_resp["result"]["structuredContent"]["version"], json!(crate::version::VERSION));
 
     // Create a Sonarr rule upgrading IMDb >= 9.0 to profile 6 (Ultra-HD), then POST /sonarr/api/v3/series
     let resp = app

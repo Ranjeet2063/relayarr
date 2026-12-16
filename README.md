@@ -5,7 +5,9 @@
 <p align="center">
   <strong>Zero-trust API firewall &amp; smart quality-upgrade gateway between Seerr and Radarr / Sonarr / Tautulli.</strong>
 </p>
-
+<p align="center">
+  <strong>Please note, this is a vibecoded app and in early alpha.</strong>
+</p>
 <p align="center">
   <a href="https://github.com/yodie98/relayarr/releases"><img src="https://img.shields.io/github/v/release/yodie98/relayarr?display_name=tag&style=flat-square&color=f97316" alt="Release" /></a>
   <a href="https://github.com/yodie98/relayarr/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/yodie98/relayarr/ci.yml?style=flat-square&label=CI" alt="CI" /></a>

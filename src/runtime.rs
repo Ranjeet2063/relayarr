@@ -57,6 +57,8 @@ pub struct GatewayRuntime {
     pub notifier: Option<Arc<Notifier>>,
     pub caller_fps: HashMap<String, String>,
     pub ui_dir: Option<PathBuf>,
+    /// True when `RELAY_ADMIN_PORT` is set and differs from `RELAY_PORT`.
+    pub listeners_split: bool,
 }
 
 pub struct ActiveGateway {
@@ -871,5 +873,22 @@ pub fn load_gateway_runtime(
         notifier,
         caller_fps,
         ui_dir: find_ui_dir(env),
+        listeners_split: listeners_are_split(env),
     })
+}
+
+fn listeners_are_split(env: &HashMap<String, String>) -> bool {
+    let data = env
+        .get("RELAY_PORT")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("8787");
+    match env
+        .get("RELAY_ADMIN_PORT")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
+        Some(admin) => admin != data,
+        None => false,
+    }
 }

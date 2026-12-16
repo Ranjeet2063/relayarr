@@ -16,7 +16,7 @@ stdio. The admin key itself is never displayed there.
 
 The gateway (`:8787`) does **not** serve `/mcp` directly. For HTTP MCP clients, run the optional `relayarr mcp --transport http` sidecar on port **8788** (included under `profiles: ["mcp"]` in [`examples/docker-compose.hardened.yml`](../examples/docker-compose.hardened.yml); not started by the quickstart `examples/docker-compose.yml`), or route `/mcp` to `:8788` through a reverse proxy.
 
-The URL shown in the dialog is derived from the **application URL** configured under **Settings → Admin → Network** (persisted server-side in `settings.json`): when that URL uses `:8787` (or is blank), the UI points HTTP clients at `:8788/mcp`; otherwise it appends `/mcp` for reverse-proxied deployments. Alternatively, use local stdio (`relayarr mcp` with `RELAYARR_ADMIN_BASE_URL` pointing at `:8787`), which talks directly to the gateway Admin API without the HTTP sidecar.
+The URL shown in the dialog is derived from the **application URL** configured under **Settings → Admin → Network** (persisted server-side in `settings.json`): when that URL uses `:8787` (or is blank), the UI points HTTP clients at `:8788/mcp`; otherwise it appends `/mcp` for reverse-proxied deployments. Alternatively, use local stdio (`relayarr mcp` with `RELAYARR_ADMIN_BASE_URL` pointing at the admin listener: `:8787` on a single-port install, or `:8790` when `RELAY_ADMIN_PORT` is set). That talks directly to the gateway Admin API without the HTTP sidecar.
 
 ### The copy-paste prompt
 

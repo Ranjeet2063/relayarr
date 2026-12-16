@@ -34,7 +34,7 @@ pub fn default_settings_value() -> Value {
         },
         "runtime": {},
         "roots": { "radarr": [], "sonarr": [] },
-        "app": { "url": "" },
+        "app": { "url": "", "service_url": "" },
         "gateway": { "seerr_key": "" },
         "seerr": { "url": "", "api_key": "" },
         "admin": {},
@@ -76,6 +76,30 @@ fn validate_key(field: &str, value: &str) -> Result<(), String> {
         return Err(format!(
             "{field} must be at least {minimum} characters (or omit/null to keep/clear)"
         ));
+    }
+    Ok(())
+}
+
+fn validate_url_fields(section: &str, sec: &Value, allowed: &[&str]) -> Result<(), String> {
+    if sec.is_null() {
+        return Ok(());
+    }
+    let sobj = sec
+        .as_object()
+        .ok_or_else(|| format!("{section} must be an object"))?;
+    for (field, value) in sobj {
+        if !allowed.contains(&field.as_str()) {
+            return Err(format!("unknown {section} field '{field}'"));
+        }
+        if value.is_null() {
+            continue;
+        }
+        let s = value
+            .as_str()
+            .ok_or_else(|| format!("{section}.{field} must be a string or null"))?;
+        if !s.trim().is_empty() {
+            validate_app_url(s).map_err(|e| e.replace("app.url", &format!("{section}.{field}")))?;
+        }
     }
     Ok(())
 }
@@ -357,28 +381,11 @@ pub fn validate_patch(patch: &Value) -> Result<(), String> {
         }
     }
 
-    for section_name in ["mcp", "app"] {
-        if let Some(sec) = obj.get(section_name) {
-            if !sec.is_null() {
-                let sobj = sec
-                    .as_object()
-                    .ok_or_else(|| format!("{section_name} must be an object"))?;
-                for (field, value) in sobj {
-                    if field != "url" {
-                        return Err(format!("unknown {section_name} field '{field}'"));
-                    }
-                    if value.is_null() {
-                        continue;
-                    }
-                    let s = value
-                        .as_str()
-                        .ok_or_else(|| "app.url must be a string or null".to_string())?;
-                    if !s.trim().is_empty() {
-                        validate_app_url(s)?;
-                    }
-                }
-            }
-        }
+    if let Some(sec) = obj.get("mcp") {
+        validate_url_fields("mcp", sec, &["url"])?;
+    }
+    if let Some(sec) = obj.get("app") {
+        validate_url_fields("app", sec, &["url", "service_url"])?;
     }
 
     if let Some(actions) = obj.get("actions") {
@@ -538,6 +545,13 @@ fn merge_loaded(raw: &Map<String, Value>) -> Value {
         .and_then(|v| v.as_str())
     {
         data["app"]["url"] = Value::String(u.to_string());
+    }
+    if let Some(u) = raw
+        .get("app")
+        .and_then(|v| v.get("service_url"))
+        .and_then(|v| v.as_str())
+    {
+        data["app"]["service_url"] = Value::String(u.to_string());
     }
 
     if let Some(admin) = raw.get("admin").and_then(|v| v.as_object()) {
@@ -787,7 +801,14 @@ impl SettingsStore {
                     if value.is_null() || value.as_str().is_some_and(|s| s.trim().is_empty()) {
                         new["app"][field] = Value::String(String::new());
                     } else if let Some(s) = value.as_str() {
-                        new["app"][field] = Value::String(validate_app_url(s)?);
+                        let cleaned = validate_app_url(s).map_err(|e| {
+                            if field == "service_url" {
+                                e.replace("app.url", "app.service_url")
+                            } else {
+                                e
+                            }
+                        })?;
+                        new["app"][field] = Value::String(cleaned);
                     }
                 }
             }
@@ -963,6 +984,10 @@ impl SettingsStore {
         let ntfy_token = notif.get("ntfy_token").and_then(|v| v.as_str()).unwrap_or("");
         let webhook_url = notif.get("webhook_url").and_then(|v| v.as_str()).unwrap_or("");
         let app_url = data["app"].get("url").and_then(|v| v.as_str()).unwrap_or("");
+        let service_url = data["app"]
+            .get("service_url")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
         let seerr_url = data["seerr"].get("url").and_then(|v| v.as_str()).unwrap_or("");
         let seerr_key = data["seerr"].get("api_key").and_then(|v| v.as_str()).unwrap_or("");
         let gw_seerr_key = data["gateway"].get("seerr_key").and_then(|v| v.as_str()).unwrap_or("");
@@ -994,6 +1019,7 @@ impl SettingsStore {
             "app": {
                 "url": app_url,
                 "url_override": !app_url.is_empty(),
+                "service_url": service_url,
             },
             "seerr": {
                 "url": seerr_url,

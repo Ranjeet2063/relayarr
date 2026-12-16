@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 
 use crate::policy::{load_policy, Decision};
 use crate::rules::{evaluate, radarr_context, RulesStore};
+use crate::util::build_service_http_client;
 
 /// Build a hardened HTTP client (no env proxy, no redirects).
 pub fn build_http_client(timeout_secs: f64) -> Client {
@@ -63,7 +64,7 @@ pub struct MetadataClassifier {
 
 impl MetadataClassifier {
     pub async fn fetch_metadata(&self, tmdb_id: i64) -> Result<Value, String> {
-        let client = build_http_client(self.timeout_secs);
+        let client = build_service_http_client(&self.upstream_url, self.timeout_secs)?;
         let tmdb_url = format!("{}/movie/{tmdb_id}", self.tmdb_base_url.trim_end_matches('/'));
         let lookup_url = format!("{}/movie/lookup", self.upstream_url.trim_end_matches('/'));
 

@@ -18,7 +18,7 @@ use tokio::sync::Mutex;
 use crate::actions::is_allowed_in;
 use crate::audit::{AuditLog, AuditMeta};
 use crate::journal::{Journal, JournalError};
-use crate::metadata::{build_http_client, MetadataClassifier};
+use crate::metadata::MetadataClassifier;
 use crate::notify::Notifier;
 use crate::settings_store::SettingsStore;
 use crate::util::{
@@ -123,7 +123,7 @@ impl RadarrAdapter {
             return Err("Unsupported minimum availability".to_string());
         }
         let journal = Journal::open(&cfg.state_path).map_err(|e| e.to_string())?;
-        let http_client = build_http_client(cfg.request_timeout);
+        let http_client = crate::util::build_service_http_client(&cfg.upstream_url, cfg.request_timeout)?;
         Ok(Self {
             cfg,
             classifier,

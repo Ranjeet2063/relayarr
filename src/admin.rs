@@ -34,8 +34,8 @@ use crate::rules::{evaluate, radarr_context, sonarr_context, validate_rule, vali
 use crate::runtime::{ActiveGateway, GatewayRuntime, GatewayState};
 use crate::seerr_admin::{match_seerr_request, SeerrAdminClient};
 use crate::util::{
-    as_pos_i64, as_strict_i64, fingerprint, now_secs, sha256_hex, validate_app_url,
-    validate_service_url,
+    as_pos_i64, as_strict_i64, build_service_http_client, fingerprint, now_secs, sha256_hex,
+    validate_app_url, validate_service_url,
 };
 use crate::version::{get_revision, VERSION};
 
@@ -1090,7 +1090,18 @@ async fn probe_service(
     query_key_name: Option<&str>,
     tautulli_mode: bool,
 ) -> Vec<Value> {
-    let client = build_http_client(8.0);
+    let client = match build_service_http_client(status_url, 8.0) {
+        Ok(client) => client,
+        Err(e) => {
+            return vec![json!({
+                "name": format!("{prefix} backend online"),
+                "ok": false,
+                "detail": e,
+                "group": group,
+                "section": section,
+            })];
+        }
+    };
     let mut out = Vec::new();
     let st_online = client
         .get(status_url)
@@ -1462,7 +1473,10 @@ async fn fetch_arr_item(active: &ActiveGateway, service: &str, item_id: i64) -> 
         }
         _ => return None,
     };
-    let client = build_http_client(5.0);
+    let client = match build_service_http_client(base_url, 5.0) {
+        Ok(client) => client,
+        Err(_) => return None,
+    };
     let r = client
         .get(format!("{base_url}/{ep}/{item_id}"))
         .header("X-Api-Key", api_key)
@@ -1587,7 +1601,10 @@ async fn fetch_profile_names(active: &ActiveGateway, service: &str) -> HashMap<i
         },
         _ => return HashMap::new(),
     };
-    let client = build_http_client(5.0);
+    let client = match build_service_http_client(base_url, 5.0) {
+        Ok(client) => client,
+        Err(_) => return HashMap::new(),
+    };
     if let Ok(r) = client
         .get(format!("{base_url}/qualityProfile"))
         .header("X-Api-Key", api_key)
@@ -1638,7 +1655,10 @@ async fn fetch_arr_ext_profile_id(active: &ActiveGateway, service: &str, ext_id:
         }
         _ => return None,
     };
-    let client = build_http_client(5.0);
+    let client = match build_service_http_client(base_url, 5.0) {
+        Ok(client) => client,
+        Err(_) => return None,
+    };
     let mut pid = None;
     if let Ok(r) = client
         .get(format!("{base_url}/{ep}"))
@@ -2049,7 +2069,7 @@ async fn allowed_profiles(rt: &GatewayRuntime, service: &str) -> Result<Option<H
         };
         (&r.upstream_url, &r.backend_key)
     };
-    let client = build_http_client(8.0);
+    let client = build_service_http_client(url, 8.0)?;
     let r = client
         .get(format!("{url}/qualityProfile"))
         .header("X-Api-Key", key)
@@ -2102,7 +2122,10 @@ async fn ep_profiles(
     let Some((url, key)) = pair else {
         return Json(json!({ "profiles": [], "partial": true })).into_response();
     };
-    let client = build_http_client(8.0);
+    let client = match build_service_http_client(url, 8.0) {
+        Ok(client) => client,
+        Err(_) => return Json(json!({ "profiles": [], "partial": true })).into_response(),
+    };
     if let Ok(r) = client
         .get(format!("{url}/qualityProfile"))
         .header("X-Api-Key", key)
@@ -2145,7 +2168,10 @@ async fn ep_root_folders(
     let Some((url, key)) = pair else {
         return Json(json!({ "folders": [], "partial": true })).into_response();
     };
-    let client = build_http_client(8.0);
+    let client = match build_service_http_client(url, 8.0) {
+        Ok(client) => client,
+        Err(_) => return Json(json!({ "folders": [], "partial": true })).into_response(),
+    };
     if let Ok(r) = client
         .get(format!("{url}/rootfolder"))
         .header("X-Api-Key", key)
@@ -2580,7 +2606,10 @@ async fn ep_rules_preview(
         let Some(ref scfg) = rt.sonarr else {
             return json_err(StatusCode::SERVICE_UNAVAILABLE, "Sonarr must be configured first");
         };
-        let client = build_http_client(10.0);
+        let client = match build_service_http_client(&scfg.upstream_url, 10.0) {
+            Ok(client) => client,
+            Err(_) => return json_err(StatusCode::BAD_GATEWAY, "lookup failed: HTTPError"),
+        };
         let resp = match client
             .get(format!("{}/series/lookup", scfg.upstream_url))
             .header("X-Api-Key", &scfg.backend_key)
@@ -3050,9 +3079,9 @@ async fn ep_settings_test(
     }
     let val = serde_json::from_slice::<Value>(&body).unwrap_or_else(|_| json!({}));
     let service = val.get("service").and_then(|v| v.as_str()).unwrap_or("");
-    let client = build_http_client(8.0);
 
     if service == "seerr" {
+        let client = build_http_client(8.0);
         let (saved_base, saved_key, _) = seerr_cfg(rt);
         let supplied_base = val
             .get("url")
@@ -3187,6 +3216,12 @@ async fn ep_settings_test(
             .into_response();
     }
 
+    let client = match build_service_http_client(&url, 8.0) {
+        Ok(client) => client,
+        Err(e) => {
+            return Json(json!({ "ok": false, "status": 0, "error": e })).into_response();
+        }
+    };
     let res = match service {
         "radarr" | "sonarr" => {
             client
@@ -3610,9 +3645,9 @@ async fn ep_seerr_auto_configure(
 // ---------------- Search & System Restart ----------------
 
 async fn do_search(rt: &GatewayRuntime, kind: &str, q: &str) -> Result<Vec<Value>, String> {
-    let client = build_http_client(10.0);
     match kind {
         "person" | "company" => {
+            let client = build_http_client(10.0);
             let base = rt.tmdb_base_url.trim_end_matches('/');
             let r = client
                 .get(format!("{base}/search/{kind}"))
@@ -3654,6 +3689,8 @@ async fn do_search(rt: &GatewayRuntime, kind: &str, q: &str) -> Result<Vec<Value
             let Some(ref s) = rt.sonarr else {
                 return Ok(vec![]);
             };
+            let client = build_service_http_client(&s.upstream_url, 10.0)
+                .map_err(|_| "HTTPError".to_string())?;
             let r = client
                 .get(format!("{}/series/lookup", s.upstream_url))
                 .header("X-Api-Key", &s.backend_key)
@@ -3686,6 +3723,8 @@ async fn do_search(rt: &GatewayRuntime, kind: &str, q: &str) -> Result<Vec<Value
             let Some(ref rcfg) = rt.radarr else {
                 return Ok(vec![]);
             };
+            let client = build_service_http_client(&rcfg.upstream_url, 10.0)
+                .map_err(|_| "HTTPError".to_string())?;
             let r = client
                 .get(format!("{}/movie/lookup", rcfg.upstream_url))
                 .header("X-Api-Key", &rcfg.backend_key)

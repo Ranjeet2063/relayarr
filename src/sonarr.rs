@@ -19,13 +19,13 @@ use tokio::sync::Mutex;
 use crate::actions::is_allowed_in;
 use crate::audit::{AuditLog, AuditMeta};
 use crate::journal::Journal;
-use crate::metadata::{build_http_client, fetch_tmdb_tv};
+use crate::metadata::fetch_tmdb_tv;
 use crate::notify::Notifier;
 use crate::rules::{evaluate, sonarr_context, RulesStore};
 use crate::settings_store::SettingsStore;
 use crate::util::{
     as_pos_i64, as_strict_i64, canonical_json, ct_eq_str, is_valid_canonical_posix_root,
-    parse_json_strict, validate_service_url,
+    build_service_http_client, parse_json_strict, validate_service_url,
 };
 
 #[derive(Clone)]
@@ -184,7 +184,7 @@ impl SonarrAdapter {
             return Err("Canonical explicit roots required".to_string());
         }
         let journal = Journal::open(&cfg.state_path).map_err(|e| e.to_string())?;
-        let http_client = build_http_client(cfg.request_timeout);
+        let http_client = build_service_http_client(&cfg.upstream_url, cfg.request_timeout)?;
         Ok(Self {
             cfg,
             journal,

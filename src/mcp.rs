@@ -514,7 +514,9 @@ pub async fn run_mcp() -> Result<(), String> {
     let transport = std::env::var("MCP_TRANSPORT").unwrap_or_else(|_| "stdio".to_string());
 
     if transport == "streamable-http" {
-        let host = std::env::var("MCP_HOST").unwrap_or_else(|_| "0.0.0.0".to_string());
+        // Keep the management API private unless the operator explicitly opts in
+        // to a container/network reachable listener.
+        let host = std::env::var("MCP_HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
         let port: u16 = std::env::var("MCP_PORT")
             .unwrap_or_else(|_| "8788".to_string())
             .parse()

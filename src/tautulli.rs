@@ -13,9 +13,8 @@ use reqwest::Client;
 use serde_json::{json, Map, Value};
 
 use crate::actions::is_allowed_in;
-use crate::metadata::build_http_client;
 use crate::settings_store::SettingsStore;
-use crate::util::{as_strict_i64, ct_eq_str, validate_service_url};
+use crate::util::{as_strict_i64, build_service_http_client, ct_eq_str, validate_service_url};
 
 #[derive(Clone)]
 pub struct TautulliConfig {
@@ -85,7 +84,7 @@ impl TautulliAdapter {
         if !cfg.request_timeout.is_finite() || cfg.request_timeout <= 0.0 {
             return Err("A positive finite timeout is required".to_string());
         }
-        let http_client = build_http_client(cfg.request_timeout);
+        let http_client = build_service_http_client(&cfg.upstream_url, cfg.request_timeout)?;
         Ok(Self {
             cfg,
             settings_store,

@@ -115,6 +115,8 @@ the file is read with the same owner, mode, and symlink checks as the
 gateway), `MCP_HOST`, `MCP_PORT`. HTTP MCP does not publish OAuth
 discovery metadata. Clients authenticate with the static Bearer token.
 
+The Streamable HTTP transport binds to `127.0.0.1` by default. Set `MCP_HOST=0.0.0.0` when a separate container or trusted network client must reach it, and limit published ports to the intended clients. The bundled Compose examples set this explicitly for their private container network.
+
 ### API keys (recommended over the master admin key)
 
 Besides the master admin key, the gateway accepts named API keys

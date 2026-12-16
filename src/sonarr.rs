@@ -45,6 +45,8 @@ pub struct SonarrConfig {
 enum SonarrErr {
     Rejected(u16),
     UpstreamRejected(u16),
+    NotSent,
+    CachedResponse(u16, Value),
 }
 
 pub struct SonarrAdapter {
@@ -253,7 +255,7 @@ impl SonarrAdapter {
     ) -> Result<Value, SonarrErr> {
         let now = Instant::now();
         if method != reqwest::Method::GET && now >= deadline {
-            return Err(SonarrErr::Rejected(503));
+            return Err(SonarrErr::NotSent);
         }
         let remaining = deadline
             .saturating_duration_since(now)
@@ -273,7 +275,13 @@ impl SonarrAdapter {
         if let Some(b) = payload {
             req = req.json(b);
         }
-        let mut resp = req.send().await.map_err(|_| SonarrErr::Rejected(503))?;
+        let mut resp = req.send().await.map_err(|e| {
+            if e.is_connect() {
+                SonarrErr::NotSent
+            } else {
+                SonarrErr::Rejected(503)
+            }
+        })?;
         let status = resp.status().as_u16();
         if !(200..300).contains(&status) {
             if (400..500).contains(&status) {
@@ -752,12 +760,15 @@ impl SonarrAdapter {
             },
         });
 
-        let prev = self
+        if let Some((code, cached)) = self
             .journal
             .begin(&op_key, &subject)
-            .map_err(|_| SonarrErr::Rejected(503))?;
-        if prev.is_some() {
-            return Err(SonarrErr::Rejected(503));
+            .map_err(|_| SonarrErr::Rejected(503))?
+        {
+            if (200..300).contains(&code) {
+                return Ok(cached);
+            }
+            return Err(SonarrErr::CachedResponse(code, cached));
         }
 
         let created = match self
@@ -765,6 +776,10 @@ impl SonarrAdapter {
             .await
         {
             Ok(v) => v,
+            Err(SonarrErr::NotSent) => {
+                let _ = self.journal.abandon(&op_key);
+                return Err(SonarrErr::Rejected(503));
+            }
             Err(SonarrErr::UpstreamRejected(code)) => {
                 let _ = self
                     .journal
@@ -825,7 +840,7 @@ impl SonarrAdapter {
             .map_err(|_| SonarrErr::Rejected(503))?
         {
             if !(200..300).contains(&code) {
-                return Err(SonarrErr::Rejected(503));
+                return Err(SonarrErr::CachedResponse(code, cached));
             }
             return Ok((op_key, cached, true));
         }
@@ -834,6 +849,10 @@ impl SonarrAdapter {
             .await
         {
             Ok(v) => v,
+            Err(SonarrErr::NotSent) => {
+                let _ = self.journal.abandon(&op_key);
+                return Err(SonarrErr::Rejected(503));
+            }
             Err(SonarrErr::UpstreamRejected(code)) => {
                 let _ = self
                     .journal
@@ -1138,12 +1157,15 @@ impl SonarrAdapter {
         let op_key = hex::encode(Sha256::digest(
             canonical_json(&json!([&subject, "acquisition", &eligible])).as_bytes(),
         ));
-        let prev = self
+        if let Some((code, cached)) = self
             .journal
             .begin(&op_key, &subject)
-            .map_err(|_| SonarrErr::Rejected(503))?;
-        if prev.is_some() {
-            return Err(SonarrErr::Rejected(503));
+            .map_err(|_| SonarrErr::Rejected(503))?
+        {
+            if (200..300).contains(&code) {
+                return Ok(cached);
+            }
+            return Err(SonarrErr::CachedResponse(code, cached));
         }
 
         let mut result = json!({ "id": 0, "name": "EpisodeSearch", "status": "completed" });
@@ -1163,6 +1185,12 @@ impl SonarrAdapter {
                         503,
                     )?;
                     result = v;
+                }
+                Err(SonarrErr::NotSent) => {
+                    if !dispatched {
+                        let _ = self.journal.abandon(&op_key);
+                    }
+                    return Err(SonarrErr::Rejected(503));
                 }
                 Err(SonarrErr::UpstreamRejected(code)) => {
                     if !dispatched {
@@ -1192,7 +1220,14 @@ impl SonarrAdapter {
         {
             Ok(Ok(resp)) => resp,
             Ok(Err(SonarrErr::Rejected(code))) => json_err(code, "Request rejected"),
-            Ok(Err(SonarrErr::UpstreamRejected(_))) => json_err(503, "Request rejected"),
+            Ok(Err(SonarrErr::UpstreamRejected(_))) | Ok(Err(SonarrErr::NotSent)) => {
+                json_err(503, "Request rejected")
+            }
+            Ok(Err(SonarrErr::CachedResponse(code, val))) => (
+                StatusCode::from_u16(code).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
+                Json(val),
+            )
+                .into_response(),
             Err(_) => json_err(503, "Sonarr operation unavailable"),
         }
     }

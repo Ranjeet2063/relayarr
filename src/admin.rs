@@ -841,12 +841,19 @@ fn db_counts(rt: &GatewayRuntime) -> Value {
         }
     }
     let mut radarr_ops = Map::new();
+    let mut radarr_open_ops: Option<i64> = None;
     if let Some(ref rcfg) = rt.radarr {
         if let Ok(con) = Connection::open_with_flags(&rcfg.state_path, OpenFlags::SQLITE_OPEN_READ_ONLY) {
             if let Ok(mut stmt) = con.prepare("SELECT state, count(*) FROM operations GROUP BY state") {
                 if let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))) {
                     for (st, cnt) in rows.flatten() {
+                        if st == "started" {
+                            radarr_open_ops = Some(cnt);
+                        }
                         radarr_ops.insert(st, json!(cnt));
+                    }
+                    if radarr_open_ops.is_none() {
+                        radarr_open_ops = Some(0);
                     }
                 }
             }
@@ -859,7 +866,90 @@ fn db_counts(rt: &GatewayRuntime) -> Value {
     if let Some(open) = sonarr_open_ops {
         out["sonarr_open_ops"] = json!(open);
     }
+    if let Some(open) = radarr_open_ops {
+        out["radarr_open_ops"] = json!(open);
+    }
     out
+}
+
+async fn ep_journal_list(
+    State(state): State<Arc<GatewayState>>,
+    headers: HeaderMap,
+    method: Method,
+) -> Response {
+    let active = state.current();
+    let rt = &active.runtime;
+    if let Err(r) = require_auth(rt, &headers, &method).await {
+        return r;
+    }
+    let now = now_secs();
+    let collect = |path: &std::path::Path| -> Vec<Value> {
+        let Ok(j) = crate::journal::Journal::open(path) else {
+            return Vec::new();
+        };
+        j.list_started()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|op| {
+                json!({
+                    "key": op.key,
+                    "subject": op.subject,
+                    "created": op.created,
+                    "age_seconds": (now - op.created).max(0.0).round(),
+                })
+            })
+            .collect()
+    };
+    let radarr = rt.radarr.as_ref().map(|c| collect(&c.state_path)).unwrap_or_default();
+    let sonarr = rt.sonarr.as_ref().map(|c| collect(&c.state_path)).unwrap_or_default();
+    Json(json!({ "radarr": radarr, "sonarr": sonarr })).into_response()
+}
+
+async fn ep_journal_clear(
+    State(state): State<Arc<GatewayState>>,
+    headers: HeaderMap,
+    method: Method,
+    AxumPath((service, key)): AxumPath<(String, String)>,
+) -> Response {
+    let active = state.current();
+    let rt = &active.runtime;
+    let (principal, _) = match require_auth(rt, &headers, &method).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let state_path = match service.as_str() {
+        "radarr" => rt.radarr.as_ref().map(|c| &c.state_path),
+        "sonarr" => rt.sonarr.as_ref().map(|c| &c.state_path),
+        _ => return json_err(StatusCode::BAD_REQUEST, "service must be radarr or sonarr"),
+    };
+    let Some(path) = state_path else {
+        return json_err(StatusCode::NOT_FOUND, "service not configured");
+    };
+    if key.is_empty() || key.len() > 128 || !key.chars().all(|c| c.is_ascii_hexdigit()) {
+        return json_err(StatusCode::BAD_REQUEST, "invalid journal key");
+    }
+    let Ok(j) = crate::journal::Journal::open(path) else {
+        return json_err(StatusCode::INTERNAL_SERVER_ERROR, "failed to open journal");
+    };
+    match j.clear_started(&key) {
+        Ok(Some(subject)) => {
+            if let Some(ref audit) = rt.audit {
+                audit.record(
+                    "admin-journal",
+                    "/admin/api/journal",
+                    "DELETE",
+                    &principal,
+                    "",
+                    &format!("cleared stuck {service} journal row {subject} ({key})"),
+                    200,
+                    AuditMeta::default(),
+                );
+            }
+            Json(json!({ "ok": true, "cleared": true, "subject": subject })).into_response()
+        }
+        Ok(None) => json_err(StatusCode::NOT_FOUND, "started journal row not found"),
+        Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
 }
 
 async fn ep_status(
@@ -3594,6 +3684,8 @@ pub fn build_router(state: Arc<GatewayState>) -> Router {
         // Status, Checks, Audit, Notifications
         .route("/admin/api/status", get(ep_status))
         .route("/admin/api/setup-check", get(ep_setup_check))
+        .route("/admin/api/journal", get(ep_journal_list))
+        .route("/admin/api/journal/{service}/{key}", delete(ep_journal_clear))
         .route("/admin/api/audit", get(ep_audit))
         .route("/admin/api/notifications/test", post(ep_notify_test))
         // Profiles, Roots, Rules

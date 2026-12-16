@@ -6,9 +6,17 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::util::now_secs;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StartedOperation {
+    pub key: String,
+    pub subject: String,
+    pub created: f64,
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum JournalError {
@@ -84,45 +92,17 @@ impl Journal {
             prefixes.push(format!("sonarr:{sid}:"));
         }
         let db = Self::connect(&self.path)?;
-        let has_jobs: bool = db
-            .query_row(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='sonarr_jobs'",
-                [],
-                |r| r.get::<_, i64>(0),
-            )
-            .optional()
-            .map_err(|e| JournalError::Other(e.to_string()))?
-            .is_some();
 
         for prefix in prefixes {
-            let mut stmt = db
-                .prepare("SELECT key, code, response FROM operations WHERE state='started' AND substr(subject,1,?1)=?2")
+            let started: Option<i64> = db
+                .query_row(
+                    "SELECT 1 FROM operations WHERE state='started' AND substr(subject,1,?1)=?2 LIMIT 1",
+                    params![prefix.len() as i64, prefix],
+                    |r| r.get(0),
+                )
+                .optional()
                 .map_err(|e| JournalError::Other(e.to_string()))?;
-            let rows = stmt
-                .query_map(params![prefix.len() as i64, prefix], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, Option<i64>>(1)?,
-                        r.get::<_, Option<String>>(2)?,
-                    ))
-                })
-                .map_err(|e| JournalError::Other(e.to_string()))?;
-
-            for row in rows {
-                let (key, code, response) = row.map_err(|e| JournalError::Other(e.to_string()))?;
-                if code == Some(200) && response.as_deref().is_some_and(|s| !s.is_empty()) && has_jobs {
-                    let phase: Option<String> = db
-                        .query_row(
-                            "SELECT phase FROM sonarr_jobs WHERE key=?1",
-                            params![key],
-                            |r| r.get(0),
-                        )
-                        .optional()
-                        .map_err(|e| JournalError::Other(e.to_string()))?;
-                    if phase.as_deref() == Some("blocked") {
-                        continue;
-                    }
-                }
+            if started.is_some() {
                 return Err(JournalError::OutcomeUnknown);
             }
         }
@@ -197,5 +177,105 @@ impl Journal {
         )
         .map_err(|e| JournalError::Other(e.to_string()))?;
         Ok(())
+    }
+
+    /// Remove a `started` row when the mutation is known not to have reached the upstream.
+    pub fn abandon(&self, key: &str) -> Result<(), JournalError> {
+        let db = Self::connect(&self.path)?;
+        db.execute(
+            "DELETE FROM operations WHERE key=?1 AND state='started'",
+            params![key],
+        )
+        .map_err(|e| JournalError::Other(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn list_started(&self) -> Result<Vec<StartedOperation>, JournalError> {
+        let db = Self::connect(&self.path)?;
+        let mut stmt = db
+            .prepare("SELECT key, subject, created FROM operations WHERE state='started' ORDER BY created ASC")
+            .map_err(|e| JournalError::Other(e.to_string()))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(StartedOperation {
+                    key: r.get(0)?,
+                    subject: r.get(1)?,
+                    created: r.get(2)?,
+                })
+            })
+            .map_err(|e| JournalError::Other(e.to_string()))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| JournalError::Other(e.to_string()))?);
+        }
+        Ok(out)
+    }
+
+    pub fn clear_started(&self, key: &str) -> Result<Option<String>, JournalError> {
+        let mut db = Self::connect(&self.path)?;
+        let tx = db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| JournalError::Other(e.to_string()))?;
+        let subject: Option<String> = tx
+            .query_row(
+                "SELECT subject FROM operations WHERE key=?1 AND state='started'",
+                params![key],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| JournalError::Other(e.to_string()))?;
+        if subject.is_some() {
+            tx.execute(
+                "DELETE FROM operations WHERE key=?1 AND state='started'",
+                params![key],
+            )
+            .map_err(|e| JournalError::Other(e.to_string()))?;
+        }
+        tx.commit().map_err(|e| JournalError::Other(e.to_string()))?;
+        Ok(subject)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn abandon_and_clear_started_unblock_subject() {
+        let dir = tempfile::tempdir().unwrap();
+        let j = Journal::open(dir.path().join("test.db")).unwrap();
+
+        assert!(j.begin("k1", "tmdb:100").unwrap().is_none());
+        assert!(matches!(j.check_subject("tmdb:100"), Err(JournalError::OutcomeUnknown)));
+        assert_eq!(j.list_started().unwrap().len(), 1);
+
+        j.abandon("k1").unwrap();
+        assert!(j.check_subject("tmdb:100").is_ok());
+        assert!(j.list_started().unwrap().is_empty());
+
+        assert!(j.begin("k2", "sonarr:new:42:abc").unwrap().is_none());
+        assert!(matches!(
+            j.check_sonarr_identity(42, None),
+            Err(JournalError::OutcomeUnknown)
+        ));
+        assert_eq!(j.clear_started("k2").unwrap().as_deref(), Some("sonarr:new:42:abc"));
+        assert!(j.check_sonarr_identity(42, None).is_ok());
+    }
+
+    #[test]
+    fn completed_and_rejected_rows_replay_within_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let j = Journal::open(dir.path().join("test.db")).unwrap();
+
+        assert!(j.begin("k_ok", "tmdb:1").unwrap().is_none());
+        j.complete("k_ok", 201, &json!({"id": 7})).unwrap();
+        let replayed = j.begin("k_ok", "tmdb:1").unwrap();
+        assert_eq!(replayed, Some((201, json!({"id": 7}))));
+
+        assert!(j.begin("k_err", "tmdb:2").unwrap().is_none());
+        j.reject("k_err", 400, &json!({"error": "upstream rejected"})).unwrap();
+        let replayed_err = j.begin("k_err", "tmdb:2").unwrap();
+        assert_eq!(replayed_err, Some((400, json!({"error": "upstream rejected"}))));
     }
 }

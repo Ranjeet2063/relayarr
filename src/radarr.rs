@@ -1264,6 +1264,9 @@ impl RadarrAdapter {
                             obj.insert("profileId".into(), json!(target_profile));
                         }
                         if Instant::now() >= deadline {
+                            if let Some(ref op_key) = operation_key {
+                                let _ = self.journal.abandon(op_key);
+                            }
                             return json_err(
                                 StatusCode::SERVICE_UNAVAILABLE,
                                 "Handoff failed or outcome uncertain; no automatic retry",
@@ -1275,12 +1278,18 @@ impl RadarrAdapter {
                             .send()
                             .await
                         else {
+                            if let Some(ref op_key) = operation_key {
+                                let _ = self.journal.abandon(op_key);
+                            }
                             return json_err(
                                 StatusCode::SERVICE_UNAVAILABLE,
                                 "Profile update failed; search not forwarded",
                             );
                         };
                         if !matches!(upd.status().as_u16(), 200 | 202) {
+                            if let Some(ref op_key) = operation_key {
+                                let _ = self.journal.abandon(op_key);
+                            }
                             return json_err(
                                 StatusCode::SERVICE_UNAVAILABLE,
                                 "Profile update failed; search not forwarded",
@@ -1292,6 +1301,9 @@ impl RadarrAdapter {
                             .send()
                             .await
                         else {
+                            if let Some(ref op_key) = operation_key {
+                                let _ = self.journal.abandon(op_key);
+                            }
                             return json_err(
                                 StatusCode::SERVICE_UNAVAILABLE,
                                 "Profile verification failed; search not forwarded",
@@ -1305,6 +1317,9 @@ impl RadarrAdapter {
                                 .and_then(|v| as_pos_i64(v.get("qualityProfileId")))
                                 == Some(target_profile);
                         if !ok {
+                            if let Some(ref op_key) = operation_key {
+                                let _ = self.journal.abandon(op_key);
+                            }
                             return json_err(
                                 StatusCode::SERVICE_UNAVAILABLE,
                                 "Profile verification failed; search not forwarded",
@@ -1316,6 +1331,9 @@ impl RadarrAdapter {
         }
 
         if Instant::now() >= deadline {
+            if let Some(ref op_key) = operation_key {
+                let _ = self.journal.abandon(op_key);
+            }
             return json_err(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "Handoff failed or outcome uncertain; no automatic retry",
@@ -1327,16 +1345,24 @@ impl RadarrAdapter {
         } else {
             reqwest::Method::PUT
         };
-        let Ok(mut upstream) = self
+        let mut upstream = match self
             .upstream_request(req_m, route)
             .json(&body)
             .send()
             .await
-        else {
-            return json_err(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "Handoff failed or outcome uncertain; no automatic retry",
-            );
+        {
+            Ok(resp) => resp,
+            Err(e) => {
+                if e.is_connect() {
+                    if let Some(ref op_key) = operation_key {
+                        let _ = self.journal.abandon(op_key);
+                    }
+                }
+                return json_err(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Handoff failed or outcome uncertain; no automatic retry",
+                );
+            }
         };
         let status_code = upstream.status().as_u16();
         let limit = 4 * 1024 * 1024;

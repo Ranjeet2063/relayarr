@@ -46,11 +46,11 @@ Add it to your MCP configuration in whatever format your client uses,
 then verify it works by calling relayarr_status and relayarr_setup_check
 and telling me the result and how many tools you can see.
 
-You have full control: inspect status, setup, audit log, jobs, settings,
+You have full control: inspect status, setup, audit log, settings,
 profiles and search TMDB/library; change settings (applied live
 automatically), create/update/replace/delete rules and preview them,
 change the admin password, and send test notifications. Ask me before
-destructive changes (password change, rule deletes, gateway restarts).
+destructive changes (password change, rule deletes, runtime reloads).
 ```
 
 ### OpenCode
@@ -152,7 +152,7 @@ automatically), `relayarr_rule_create`, `relayarr_rule_update`,
 `relayarr_api_key_rotate_current` (rolls the calling client's own key).
 
 Destructive: `relayarr_rule_delete`, `relayarr_restart_gateway`
-(process re-exec, ~1–2s), `relayarr_change_password`.
+(hot-reloads the live runtime in place), `relayarr_change_password`.
 
 Settings/routing/rules semantics are identical to the web UI — see
 `docs/admin.md`. There is no direct database access and no bulk-apply

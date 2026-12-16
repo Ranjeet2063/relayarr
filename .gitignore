@@ -1,6 +1,5 @@
 .env
 .env.*
-!.env.example
 secrets/
 state/
 *.pem
@@ -9,8 +8,6 @@ state/
 *.db
 *.db-*
 *.sqlite*
-evidence/
-!evidence/README.md
 ui/node_modules/
 ui/dist/
 target/

@@ -190,7 +190,7 @@ Follow https://raw.githubusercontent.com/yodie98/relayarr/main/docs/ai-setup-pro
 
 ## Hardened Production Deployment
 
-For maximum isolation — read-only root filesystem, `cap_drop: ALL`, `no-new-privileges`, mounted `*_KEY_FILE` secrets (`0600`, `uid 10001`), a shared-netns loopback **Caddy forwarder** that strips API keys from access logs, and the optional **MCP sidecar** — use [`examples/docker-compose.hardened.yml`](examples/docker-compose.hardened.yml), [`examples/Caddyfile.hardened`](examples/Caddyfile.hardened), and [`.env.example`](.env.example).
+For maximum isolation — read-only root filesystem, `cap_drop: ALL`, `no-new-privileges`, mounted `*_KEY_FILE` secrets (`0600`, `uid 10001`), a shared-netns loopback **Caddy forwarder** that strips API keys from access logs, and the optional **MCP sidecar** — use [`examples/docker-compose.hardened.yml`](examples/docker-compose.hardened.yml) and [`examples/Caddyfile.hardened`](examples/Caddyfile.hardened).
 
 Key hardening invariants:
 - **Container posture:** runs as `10001:10001`, `read_only: true`, `cap_drop: [ALL]`, `security_opt: ["no-new-privileges:true"]`, `pids_limit: 64`, `mem_limit: 256m`, `tmpfs` `/tmp` (`noexec,nosuid`).
@@ -218,7 +218,7 @@ Key hardening invariants:
 | `RELAYARR_OIDC_ALLOWED_USERS`, `RELAYARR_OIDC_ALLOWED_GROUPS` | Recommended w/ OIDC | Comma-separated emails/usernames/subs or groups allowed to sign in via OIDC. |
 | `RELAYARR_TRUST_PROXY` | Optional | Set `true` only behind a trusted reverse proxy to read `X-Forwarded-For` for login rate limiting. |
 
-*\*Can be configured directly in the Admin UI when running in Setup Mode (`RELAYARR_STATE_DIR`). See [`.env.example`](.env.example) for the complete list.*
+*\*All service URLs, API keys, root folders, OIDC settings, and notifications can be configured directly in the Admin UI — no `.env` file required.*
 
 </details>
 

@@ -4,7 +4,6 @@ state
 .state
 .env
 .env.*
-evidence
 docs
 ui/node_modules
 ui/dist

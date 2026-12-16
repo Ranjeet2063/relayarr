@@ -26,7 +26,6 @@ const HEALTH_GROUPS = [
   { id: "radarr", label: "Radarr", iconSrc: "/admin/ui/icons/radarr.ico" },
   { id: "sonarr", label: "Sonarr", iconSrc: "/admin/ui/icons/sonarr.ico" },
   { id: "tautulli", label: "Tautulli", iconSrc: "/admin/ui/icons/tautulli.ico" },
-  { id: "tmdb", label: "TMDB", iconSrc: "/admin/ui/icons/tmdb.ico" },
   { id: "gateway", label: "Relayarr", isBrand: true },
 ];
 

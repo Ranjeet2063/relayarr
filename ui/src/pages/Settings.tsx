@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, Bell, BellOff, Clapperboard, Database, Eye, EyeOff, Gauge, Globe, KeyRound, Loader2, PlugZap, RefreshCw, RotateCcw, Save, ScrollText, ShieldAlert, ShieldCheck, Tv, LayoutGrid, ListChecks } from "lucide-react";
+import { AlertTriangle, Bell, BellOff, Clapperboard, Eye, EyeOff, Gauge, Globe, KeyRound, Loader2, PlugZap, RefreshCw, RotateCcw, Save, ScrollText, ShieldAlert, ShieldCheck, Tv, LayoutGrid, ListChecks } from "lucide-react";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -24,7 +24,6 @@ const SERVICES: Record<string, { title: string; desc: string; urlField: string; 
   radarr: { title: "Radarr", desc: "Movie backend API (/api/v3)", urlField: "url", keyField: "backend_key", urlLabel: "Radarr URL", keyLabel: "Radarr API Key", iconSrc: "/admin/ui/icons/radarr.ico", timeouts: [["radarr_timeout", "Request timeout (seconds)"]] },
   sonarr: { title: "Sonarr", desc: "Series backend API (/api/v3)", urlField: "url", keyField: "backend_key", urlLabel: "Sonarr URL", keyLabel: "Sonarr API Key", iconSrc: "/admin/ui/icons/sonarr.ico", timeouts: [["sonarr_timeout", "Request timeout (seconds)"]] },
   tautulli: { title: "Tautulli", desc: "Playback stats API (/api/v2)", urlField: "url", keyField: "backend_key", urlLabel: "Tautulli URL", keyLabel: "Tautulli API Key", iconSrc: "/admin/ui/icons/tautulli.ico", timeouts: [["tautulli_timeout", "Request timeout (seconds)"]] },
-  tmdb: { title: "TMDB", desc: "Movie & series metadata for Radarr & Sonarr rule evaluation", urlField: "base_url", keyField: "api_key", urlLabel: "TMDB base URL", keyLabel: "TMDB API Key", iconSrc: "/admin/ui/icons/tmdb.ico", timeouts: [] },
 };
 
 // Top-level Settings sections. All apps live under the Services tab;
@@ -41,7 +40,6 @@ const SERVICE_TABS = [
   { id: "radarr", label: "Radarr", icon: Clapperboard, iconSrc: "/admin/ui/icons/radarr.ico" },
   { id: "sonarr", label: "Sonarr", icon: Tv, iconSrc: "/admin/ui/icons/sonarr.ico" },
   { id: "tautulli", label: "Tautulli", icon: Gauge, iconSrc: "/admin/ui/icons/tautulli.ico" },
-  { id: "tmdb", label: "TMDB", icon: Database, iconSrc: "/admin/ui/icons/tmdb.ico" },
 ];
 const SERVICE_IDS = SERVICE_TABS.map((s) => s.id);
 
@@ -545,7 +543,7 @@ export function SettingsPage({ initialSection, initialService, initialAdminTab, 
                 ))}
               </div>
               {adminTab === "network" && <AppUrlCard view={view} onSaved={load} />}
-              {adminTab === "api" && <ApiSettingsSection view={view} />}
+              {adminTab === "api" && <ApiSettingsSection view={view} onSaved={load} />}
               {adminTab === "oidc" && <AuthSettingsSection view={view} onSaved={load} />}
             </>
           )}

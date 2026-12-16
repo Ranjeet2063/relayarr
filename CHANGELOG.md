@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.7
+
+- **No TMDB API key.** Relayarr does not call `api.themoviedb.org`. Movie ids and scores come from Radarr. Series ids and the one series rating come from Sonarr.
+- **Movie rules** can match the IMDb id and the IMDb, TMDB, Trakt, Metacritic, and Rotten Tomatoes scores Radarr stores. A missing or zero score does not match a minimum.
+- **Series rules** can match TVDB, TVmaze, IMDb, and TMDB ids, plus TVRage when Sonarr sends one. The rating Sonarr stores is the series rating. Sonarr does not provide a second score.
+- **Seerr connection info.** The host, URL base, key fingerprint, and default flag stay inside Connection info. Auto-configure is available again when a saved Seerr server uses the Relayarr host and port but the URL base or key does not match, and that click updates the existing server.
+- **MCP is part of Relayarr.** `POST /mcp` is on the admin UI port. It stays off until **Settings → Admin → API** enables it, and it is not on the Seerr port. The separate MCP container is gone. Clients use an API key. `RELAYARR_ADMIN_KEY` is not required for the gateway to serve MCP.
+
 ## v0.2.6
 
 - **Saved service settings stay on screen.** A Radarr, Sonarr, or Tautulli URL and API key remain after save, including before a root folder is selected. The key field still clears the typed secret and shows that a key is saved.

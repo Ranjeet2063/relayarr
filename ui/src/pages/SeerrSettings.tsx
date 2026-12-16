@@ -6,7 +6,6 @@ import {
   Copy,
   Eye,
   EyeOff,
-  KeyRound,
   Loader2,
   PlugZap,
   RefreshCw,
@@ -206,14 +205,17 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
     const matched = entries.some((e) => e.matches);
     const matchedDefault = entries.some((e) => e.matches && e.isDefault);
     const allGood = isTautulli ? matched : matchedDefault;
-    const repairable = isTautulli && entries.some((e) => e.pointsAtRelayarr && !e.matches);
-    const matchedEntry = entries.find((e) => e.matches);
+    const target = servers?.target?.[svc.id] || {};
+    const sameEndpoint = (e: any) =>
+      String(e.hostname || "").trim().toLowerCase() === String(target.hostname || "").trim().toLowerCase()
+      && Number(e.port) === Number(target.port);
+    const repairable = entries.some((e) => !e.matches && sameEndpoint(e));
     const savedService = view?.services?.[svc.id];
     const backendReady = Boolean(String(savedService?.url || "").trim() && savedService?.key?.set);
-    const canConfigure = backendReady && !servers?.error && reachable && !data.error && (isTautulli
-      ? (!entries.length || repairable)
-      : (!entries.length || (matched && !matchedDefault)));
-    return { svc, data, entries, isTautulli, matched, matchedDefault, allGood, repairable, matchedEntry, canConfigure, backendReady };
+    const canConfigure = backendReady && !servers?.error && reachable && !data.error && !allGood && (
+      !entries.length || repairable || (matched && !matchedDefault)
+    );
+    return { svc, data, entries, isTautulli, matched, matchedDefault, allGood, repairable, canConfigure, backendReady };
   });
 
   const connectedCount = rowStates.filter((r) => r.allGood).length;
@@ -290,7 +292,7 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
             <CardDescription>
               {reachable
                 ? "Server entries configured in Seerr. Entries pointing elsewhere are never overwritten."
-                : "Test your Seerr connection above to check status, or expand any service for manual credentials."}
+                : "Test your Seerr connection above to check status, or expand Connection info to copy the proxy URL and key."}
             </CardDescription>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -330,7 +332,7 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
             </div>
           ) : (
             <div className="divide-y overflow-hidden rounded-lg border">
-              {rowStates.map(({ svc, data, entries, isTautulli, matched, matchedDefault, allGood, repairable, matchedEntry, canConfigure, backendReady }) => {
+              {rowStates.map(({ svc, data, entries, isTautulli, matched, matchedDefault, allGood, repairable, canConfigure, backendReady }) => {
                 const proxyUrl = proxyBase ? `${proxyBase}${svc.mount}` : "";
                 const keyService = sharedSet ? "shared" : svc.id;
                 const shownKey = revealed[svc.id] || "";
@@ -382,29 +384,14 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
                             <span className="font-medium text-sm">{svc.label}</span>
                             {statusPill}
                           </div>
-                          <p className="truncate text-xs text-muted-foreground">
-                            {!backendReady ? (
-                              <span>Add the {svc.label} URL and API key before auto-configure.</span>
-                            ) : data.error ? (
-                              <span className="text-destructive">{data.error}</span>
-                            ) : allGood ? (
-                              <>
-                                Seerr server: <span className="text-foreground/80">{matchedEntry?.name || svc.label}</span>
-                                <span className="mx-1.5 text-muted-foreground/50">·</span>
-                                <span className="font-mono">{svc.mount}</span>
-                              </>
-                            ) : reachable && entries.length > 0 ? (
-                              repairable
-                                ? "Points at Relayarr host, but URL base or key doesn't match."
-                                : matched && !matchedDefault
-                                  ? "Added in Seerr, but not marked as the default server."
-                                  : "Existing Seerr server points elsewhere — left untouched."
-                            ) : proxyUrl ? (
-                              <span className="font-mono">{proxyUrl}</span>
-                            ) : (
-                              <span className="font-mono">{svc.mount}</span>
-                            )}
-                          </p>
+                          {!backendReady && (
+                            <p className="truncate text-xs text-muted-foreground">
+                              Add the {svc.label} URL and API key before auto-configure.
+                            </p>
+                          )}
+                          {backendReady && data.error && (
+                            <p className="truncate text-xs text-destructive">{data.error}</p>
+                          )}
                         </div>
                       </div>
 
@@ -418,7 +405,7 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
                             onClick={() => configure([svc.id])}
                           >
                             {configuring === svc.id ? <Loader2 className="size-3.5 animate-spin" /> : <PlugZap className="size-3.5" />}
-                            {isTautulli ? (entries.length ? "Repair" : "Auto-configure") : matched ? "Make default" : "Auto-configure"}
+                            {matched && !matchedDefault ? "Make default" : "Auto-configure"}
                           </Button>
                         )}
                         <Button
@@ -429,34 +416,31 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
                           onClick={() => setExpanded((prev) => ({ ...prev, [svc.id]: !isOpen }))}
                           aria-expanded={isOpen}
                         >
-                          <KeyRound className="size-3.5" />
-                          <span className="hidden sm:inline">Credentials</span>
+                          Connection info
                           <ChevronDown className={cn("size-3.5 transition-transform", isOpen && "rotate-180")} />
                         </Button>
                       </div>
                     </div>
 
-                    {reachable && !allGood && entries.length > 0 && (
-                      <div className="border-t bg-warning/5 px-4 py-2.5 text-xs">
-                        <div className="flex flex-col gap-1">
-                          {entries.map((e: any, i: number) => (
-                            <div key={e.id ?? i} className="flex items-center gap-2 font-mono text-muted-foreground">
-                              {e.matches && (isTautulli || e.isDefault) ? (
-                                <CheckCircle2 className="size-3.5 shrink-0 text-success" />
-                              ) : (
-                                <XCircle className="size-3.5 shrink-0 text-warning" />
-                              )}
-                              <span className="truncate">
-                                {e.name ? `${e.name} · ` : ""}{e.hostname}:{e.port}{e.urlBase || ""} · key ••••{e.apiKeyFp || "—"}{e.isDefault ? " · default" : ""}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
                     {isOpen && (
-                      <div className="grid gap-3 border-t bg-muted/25 px-4 py-3 sm:grid-cols-2">
+                      <div className="border-t bg-muted/25">
+                        {entries.length > 0 && (
+                          <div className="flex flex-col gap-1 border-b px-4 py-2.5 text-xs">
+                            {entries.map((e: any, i: number) => (
+                              <div key={e.id ?? i} className="flex items-center gap-2 font-mono text-muted-foreground">
+                                {e.matches && (isTautulli || e.isDefault) ? (
+                                  <CheckCircle2 className="size-3.5 shrink-0 text-success" />
+                                ) : (
+                                  <XCircle className="size-3.5 shrink-0 text-warning" />
+                                )}
+                                <span className="truncate">
+                                  {e.name ? `${e.name} · ` : ""}{e.hostname}:{e.port}{e.urlBase || ""} · key ••••{e.apiKeyFp || "—"}{e.isDefault ? " · default" : ""}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        <div className="grid gap-3 px-4 py-3 sm:grid-cols-2">
                         <div className="min-w-0 space-y-1">
                           <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                             Proxy URL
@@ -506,6 +490,7 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
                               {copiedId === keyCopyId ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
                             </Button>
                           </div>
+                        </div>
                         </div>
                       </div>
                     )}

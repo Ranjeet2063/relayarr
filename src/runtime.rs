@@ -45,8 +45,6 @@ pub struct GatewayRuntime {
     pub sonarr: Option<SonarrConfig>,
     pub tautulli: Option<TautulliConfig>,
     pub policy_path: PathBuf,
-    pub tmdb_key: String,
-    pub tmdb_base_url: String,
     pub seerr_key: String,
     pub state_dir: PathBuf,
     pub env: HashMap<String, String>,
@@ -105,27 +103,21 @@ impl GatewayState {
 
 pub fn build_active_gateway(runtime: Arc<GatewayRuntime>) -> Result<ActiveGateway, String> {
     let radarr = if let Some(ref rcfg) = runtime.radarr {
-        if !runtime.tmdb_key.is_empty() {
-            let classifier = MetadataClassifier {
-                policy_path: runtime.policy_path.clone(),
-                upstream_url: rcfg.upstream_url.clone(),
-                backend_key: rcfg.backend_key.clone(),
-                tmdb_key: runtime.tmdb_key.clone(),
-                upstream_host: rcfg.upstream_host.clone(),
-                tmdb_base_url: runtime.tmdb_base_url.clone(),
-                timeout_secs: 8.0,
-                rules_store: Some(Arc::clone(&runtime.rules_store)),
-            };
-            Some(Arc::new(RadarrAdapter::new(
-                rcfg.clone(),
-                classifier,
-                Some(Arc::clone(&runtime.settings_store)),
-                runtime.audit.clone(),
-                runtime.notifier.clone(),
-            )?))
-        } else {
-            None
-        }
+        let classifier = MetadataClassifier {
+            policy_path: runtime.policy_path.clone(),
+            upstream_url: rcfg.upstream_url.clone(),
+            backend_key: rcfg.backend_key.clone(),
+            upstream_host: rcfg.upstream_host.clone(),
+            timeout_secs: 8.0,
+            rules_store: Some(Arc::clone(&runtime.rules_store)),
+        };
+        Some(Arc::new(RadarrAdapter::new(
+            rcfg.clone(),
+            classifier,
+            Some(Arc::clone(&runtime.settings_store)),
+            runtime.audit.clone(),
+            runtime.notifier.clone(),
+        )?))
     } else {
         None
     };
@@ -481,26 +473,6 @@ pub fn load_gateway_runtime(
         parse_env_roots(env, env_name)
     };
 
-    // TMDB
-    let tmdb_base_url = match ov("tmdb", "base_url") {
-        Some(raw) => validate_service_url("tmdb", &raw)?,
-        None => "https://api.themoviedb.org/3".to_string(),
-    };
-    let tmdb_key = if let Some(k) = ov("tmdb", "api_key") {
-        k
-    } else if let Some(kf) = env_nonempty(env, "TMDB_KEY_FILE") {
-        load_secret_file(kf)?.0
-    } else if let Some(k) = env.get("TMDB_API_KEY").map(|s| s.trim()).filter(|s| !s.is_empty()) {
-        k.to_string()
-    } else if admin_enabled {
-        String::new()
-    } else {
-        return Err("TMDB_KEY_FILE required".to_string());
-    };
-    if !tmdb_key.is_empty() && tmdb_key.len() < 8 {
-        return Err("TMDB API key must be at least 8 characters".to_string());
-    }
-
     // Radarr
     let radarr_configured = ov("radarr", "url").is_some() || env_nonempty(env, "RADARR_URL").is_some();
     let radarr: Option<RadarrConfig> = if radarr_configured {
@@ -571,8 +543,6 @@ pub fn load_gateway_runtime(
                 state_path,
                 allowed_root_folders: roots,
                 request_timeout: timeout,
-                tmdb_key: tmdb_key.clone(),
-                tmdb_base_url: tmdb_base_url.clone(),
             })
         })();
         match built {
@@ -615,7 +585,7 @@ pub fn load_gateway_runtime(
         None
     };
 
-    // Credential isolation: caller keys + seerr_key disjoint from backend keys + tmdb_key
+    // Credential isolation: caller keys + seerr_key disjoint from backend keys
     let mut caller_set: HashSet<&str> = HashSet::new();
     let mut backend_set: HashSet<&str> = HashSet::new();
     if let Some(ref r) = radarr {
@@ -632,9 +602,6 @@ pub fn load_gateway_runtime(
     }
     if !shared_seerr.is_empty() {
         caller_set.insert(&shared_seerr);
-    }
-    if !tmdb_key.is_empty() {
-        backend_set.insert(&tmdb_key);
     }
     if !caller_set.is_disjoint(&backend_set) {
         return Err("Independent caller credentials required".to_string());
@@ -866,8 +833,6 @@ pub fn load_gateway_runtime(
         sonarr,
         tautulli,
         policy_path,
-        tmdb_key,
-        tmdb_base_url,
         seerr_key: shared_seerr,
         state_dir,
         env: env.clone(),

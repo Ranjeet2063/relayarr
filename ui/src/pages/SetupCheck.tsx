@@ -24,7 +24,6 @@ const GROUPS: GroupDef[] = [
   { id: "radarr", label: "Radarr", iconSrc: "/admin/ui/icons/radarr.ico", section: "radarr" },
   { id: "sonarr", label: "Sonarr", iconSrc: "/admin/ui/icons/sonarr.ico", section: "sonarr" },
   { id: "tautulli", label: "Tautulli", iconSrc: "/admin/ui/icons/tautulli.ico", section: "tautulli" },
-  { id: "tmdb", label: "TMDB", iconSrc: "/admin/ui/icons/tmdb.ico", section: "tmdb" },
   { id: "gateway", label: "Relayarr", isBrand: true },
 ];
 
@@ -32,7 +31,6 @@ const FALLBACK_GROUP: Array<[string, string]> = [
   ["radarr", "radarr"],
   ["sonarr", "sonarr"],
   ["tautulli", "tautulli"],
-  ["tmdb", "tmdb"],
   ["rules", "gateway"],
 ];
 
@@ -48,12 +46,10 @@ const CHECK_LABELS: Record<string, string> = {
   "radarr backend online": "Server reachable",
   "sonarr backend online": "Server reachable",
   "tautulli backend online": "Server reachable",
-  "tmdb backend online": "API reachable",
   "radarr api key": "API key",
   "sonarr api key": "API key",
   "tautulli api key": "API key",
   "tautulli optional": "Optional integration",
-  "tmdb api key": "API key",
   "settings file valid": "Settings file",
   "audit log readable": "Audit log",
   "rules file valid": "Rules file",

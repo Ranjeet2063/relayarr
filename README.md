@@ -35,12 +35,12 @@
 
 **Relayarr isolates Seerr from your `*arr` stack while adding intelligent quality upgrades on the way through:**
 
-- **Credential Isolation** — Seerr only receives a dedicated Relayarr caller key. Your real Radarr, Sonarr, Tautulli, and TMDB API keys never leave Relayarr.
+- **Credential Isolation** — Seerr only receives a dedicated Relayarr caller key. Your real Radarr, Sonarr, and Tautulli API keys never leave Relayarr.
 - **Strict Seerr-Only API Firewall** — Only the exact endpoints Seerr actually uses are permitted. Everything else (host config, indexers, download clients, arbitrary commands, filesystem browsers, backup endpoints) is **permanently blocked (`403`/`405`) with no override**.
 - **Destructive Actions Blocked by Default** — `DELETE /movie/{id}`, `DELETE /series/{id}`, and tag creation/editing default **off**. Toggle any Seerr capability live per service, and get instant alerts (Discord, Ntfy, Webhook, or SMTP) whenever a blocked call is attempted. The alert names the route, method, status, and caller. The dashboard resolves the movie or series title and poster.
 - **Root-Folder Pinning & Payload Validation** — Every incoming add/update is checked against your explicit root-folder allowlist and validated before forwarding to Radarr or Sonarr.
-- **Smart 4K Quality Upgrades (Radarr & Sonarr)** — Auto-approve requests in Seerr while automatically upgrading qualifying movies and series (IMDb & TMDB ratings/votes, favorite directors, cast, studios, genres, release age, networks, or `keep_default` exclusions) without running a second `*arr` instance, mounting media, or forking Seerr.
-- **Zero-Trust Ready** — Runs read-only as non-root `uid 10001` with `cap_drop: ALL`, `no-new-privileges`, OIDC PKCE SSO (Pocket ID, Authentik, Keycloak, Google, Microsoft, Okta, Auth0, or generic OIDC), revocable scoped API keys, and an MCP sidecar.
+- **Smart 4K Quality Upgrades (Radarr & Sonarr)** — Auto-approve requests in Seerr while automatically upgrading qualifying movies and series. Movie rules use the ids and scores Radarr stores (IMDb, TMDB, Trakt, Metacritic, Rotten Tomatoes). Series rules use the ids Sonarr stores (TVDB, TVmaze, IMDb, TMDB, and TVRage when present) plus the one series rating. Genres, studios, release age, networks, and `keep_default` exclusions work the same way, without a second `*arr` instance, a media mount, or a Seerr fork.
+- **Zero-Trust Ready** — Runs read-only as non-root `uid 10001` with `cap_drop: ALL`, `no-new-privileges`, OIDC PKCE SSO (Pocket ID, Authentik, Keycloak, Google, Microsoft, Okta, Auth0, or generic OIDC), revocable scoped API keys, and an optional MCP endpoint on the admin port.
 
 ---
 
@@ -63,11 +63,9 @@ flowchart LR
 
     subgraph GW["Relayarr Boundary (Internal Host)"]
         R["Relayarr Gateway<br/>Data :8787 · Admin :8790<br/>Strict Seerr API Allowlist<br/>Root-Folder Pinning<br/>Quality Upgrade Rules<br/>Audit Log and Block Alerts"]
-        A["Admin UI :8790/admin/ui/<br/>LAN, VPN, or OIDC SSO"]
-        M["MCP Sidecar :8788<br/>AI Clients"]
+        A["Admin UI :8790/admin/ui/<br/>MCP :8790/mcp when enabled<br/>LAN, VPN, or OIDC SSO"]
         RP --> R
         A --> R
-        M --> R
     end
 
     subgraph LAN["Internal Media Network (Blocked from Seerr)"]
@@ -78,9 +76,6 @@ flowchart LR
         R -->|"Real backend keys"| SON
         R -->|"Read-only commands"| TAU
     end
-
-    TMDB["TMDB API<br/>Read-only metadata"]
-    R -.->|"Ratings and credits"| TMDB
 ```
 
 ---
@@ -92,16 +87,15 @@ flowchart LR
 | Port | Service | Exposure | Purpose |
 | :--- | :--- | :--- | :--- |
 | **`8787/tcp`** | `relayarr` data plane | `127.0.0.1:8787` in [`compose.yaml`](compose.yaml). See below to publish it on the LAN or leave it for a reverse proxy. | Seerr proxy routes (`/radarr/*`, `/sonarr/*`, `/tautulli/*`). Everything else, including `/healthz` and `/admin`, returns 404. |
-| **`8790/tcp`** | `relayarr` admin plane | `127.0.0.1:8790`. Never the Seerr DMZ. | `/`, `/admin/ui/`, and `/admin/api/*`. |
-| **`8788/tcp`** | `relayarr-mcp` | `127.0.0.1:8788`. Private LAN, VPN, or a reverse proxy only. | Streamable HTTP MCP (`POST /mcp`). Started with the stack. The sidecar calls the admin listener on `:8790`. Not used by Seerr. |
+| **`8790/tcp`** | `relayarr` admin plane | `127.0.0.1:8790`. Never the Seerr DMZ. | `/`, `/admin/ui/`, and `/admin/api/*`. `POST /mcp` is on this same port after **Settings → Admin → API** enables it. |
 
 ### How other machines reach it
 
-[`compose.yaml`](compose.yaml) starts Relayarr and MCP. Inside the container the gateway listens on `8787` and `8790`, and MCP listens on `8788`. The file publishes those three ports on `127.0.0.1` only. Pick one of these:
+[`compose.yaml`](compose.yaml) starts Relayarr. Inside the container the gateway listens on `8787` and `8790`. MCP, when enabled, is `POST /mcp` on `8790`. The file publishes both ports on `127.0.0.1` only. Pick one of these:
 
-1. **Ports on the host, no reverse proxy.** `docker compose up -d` is enough for a browser on the Docker host: `http://127.0.0.1:8790/admin/ui/`. To open the ports on the LAN, change `127.0.0.1:8787:8787` to `8787:8787`, and the same for `8790` and `8788`. The host then accepts connections on its LAN address. Allow Seerr to `8787` only.
-2. **One host port, reverse proxy on that machine.** Keep the `127.0.0.1` lines. Run Traefik, Caddy, Nginx Proxy Manager, or SWAG on the host so it can dial `127.0.0.1`. The proxy listens on `443`. Send `/radarr`, `/sonarr`, and `/tautulli` to `127.0.0.1:8787`, `/admin` to `127.0.0.1:8790`, and `/mcp` to `127.0.0.1:8788`.
-3. **Reverse proxy on the Docker network.** Delete the `ports:` blocks so Relayarr claims no host port. Put the proxy and Relayarr on the same Docker network. The proxy dials `http://relayarr:8787`, `http://relayarr:8790`, and `http://mcp:8788`, and the proxy owns `443` (or `8787`, if Seerr needs a separate port). Use this when the proxy already listens on `8787` or `8790`: a listener on every interface also occupies `127.0.0.1`.
+1. **Ports on the host, no reverse proxy.** `docker compose up -d` is enough for a browser on the Docker host: `http://127.0.0.1:8790/admin/ui/`. To open the ports on the LAN, change `127.0.0.1:8787:8787` to `8787:8787`, and the same for `8790`. The host then accepts connections on its LAN address. Allow Seerr to `8787` only.
+2. **One host port, reverse proxy on that machine.** Keep the `127.0.0.1` lines. Run Traefik, Caddy, Nginx Proxy Manager, or SWAG on the host so it can dial `127.0.0.1`. The proxy listens on `443`. Send `/radarr`, `/sonarr`, and `/tautulli` to `127.0.0.1:8787`. Send `/admin` and `/mcp` to `127.0.0.1:8790`.
+3. **Reverse proxy on the Docker network.** Delete the `ports:` blocks so Relayarr claims no host port. Put the proxy and Relayarr on the same Docker network. The proxy dials `http://relayarr:8787` and `http://relayarr:8790`, and the proxy owns `443` (or `8787`, if Seerr needs a separate port). Use this when the proxy already listens on `8787` or `8790`: a listener on every interface also occupies `127.0.0.1`.
 
 ### Recommended Firewall Rules (Default-Deny DMZ)
 
@@ -114,12 +108,11 @@ Apply these rules **in order** (specific allows above the final default-deny):
 | **1** | **Seerr DMZ / VLAN** | **Relayarr** *(or reverse proxy)* | `8787/tcp` *(or `443/tcp` → `/radarr/*`, `/sonarr/*`, `/tautulli/*`)* | **Allow** | Only `*arr`/Tautulli path Seerr is permitted to reach. |
 | **2** | **Seerr DMZ / VLAN** | **Media Server** *(if local)* | `32400/tcp` *(Plex)* or `8096/tcp` *(Jellyfin/Emby)* | **Allow** | Required by Seerr for library sync & auth (pinpoint single host + port only). |
 | **3** | **Seerr DMZ / VLAN** | **Local DNS resolver** | `53/udp+tcp` | **Allow** | Name resolution for TMDB/TVDB/Plex.tv/Relayarr. |
-| **4** | **Seerr DMZ / VLAN** | **Relayarr admin and MCP** | `8790/tcp`, `8788/tcp`, and `/admin/*` or `/mcp` on a reverse proxy | **Deny** | Seerr is allowed to the data port only. The admin UI is a different socket, so that allow cannot reach it. |
+| **4** | **Seerr DMZ / VLAN** | **Relayarr admin** | `8790/tcp`, and `/admin/*` or `/mcp` on a reverse proxy | **Deny** | Seerr is allowed to the data port only. The admin UI and MCP share a different socket, so that allow cannot reach them. |
 | **5** | **Seerr DMZ / VLAN** | **All RFC1918 / Local LAN** (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) | **Any** | **Deny** | Blocks Seerr from reaching Radarr, Sonarr, Tautulli, download clients, NAS, SSH, hypervisors, or any other LAN host. |
 | **6** | **Seerr DMZ / VLAN** | **Internet** | `443/tcp` outbound | **Allow** | TMDB, TVDB, Plex.tv, notifications, and app updates. |
-| **7** | **Admin LAN / VPN** | **Relayarr Admin UI and MCP** | `8790/tcp` and `8788/tcp`, or `443/tcp` → `/admin/*` and `/mcp` | **Allow** | Protected by a local admin password, OIDC PKCE SSO, or a bearer admin key. |
-| **8** | **Relayarr host** | **Radarr / Sonarr / Tautulli** | `7878`, `8989`, `8181` *(private LAN / internal Docker / HTTPS)* | **Allow** | Relayarr swaps in real backend keys only on validated, allowlisted calls. |
-| **9** | **Relayarr host** | `api.themoviedb.org` | `443/tcp` outbound | **Allow** | Read-only movie/series metadata, ratings, credits, and posters. |
+| **7** | **Admin LAN / VPN** | **Relayarr Admin UI and MCP** | `8790/tcp`, or `443/tcp` → `/admin/*` and `/mcp` | **Allow** | Protected by a local admin password, OIDC PKCE SSO, or a bearer API key. MCP answers only after it is enabled. |
+| **8** | **Relayarr host** | **Radarr / Sonarr / Tautulli** | `7878`, `8989`, `8181` *(private LAN / internal Docker / HTTPS)* | **Allow** | Relayarr swaps in real backend keys only on validated, allowlisted calls. Movie scores and ids come from Radarr. Series ids and the one series rating come from Sonarr. |
 
 > **Don't forget Plex (or Jellyfin/Emby) media permissions:** Plex doesn't offer scoped API keys — Seerr stores your server owner `X-Plex-Token` to scan libraries and sync users. Turning off **"Allow media deletion"** in Plex Settings → Library is good defense-in-depth, **but an admin token can flip it back on via `PUT /:/prefs?allowMediaDeletion=1`**. The real kernel-enforced safeguard is to **mount your media library read-only (`:ro`) into Plex** (Docker `:ro` bind mount or read-only NFS/SMB share) so Plex physically cannot delete files on disk even if its token is abused. *(Plex only needs write access to `/config` and `/transcode`; put DVR recordings on a separate writable mount if used.)*
 
@@ -130,12 +123,12 @@ Apply these rules **in order** (specific allows above the final default-deny):
 ## Screenshots
 
 ### Dashboard & Blocked-Request Detection
-Live service health strip, 7-day request and upgrade metrics, TMDB posters with matched rule badges, and instant visibility into blocked calls (including resolved movie/series titles and posters).
+Live service health strip, 7-day request and upgrade metrics, posters with matched rule badges, and instant visibility into blocked calls (including resolved movie/series titles and posters).
 
 ![Relayarr Dashboard](docs/screenshots/dashboard.png)
 
 ### Visual Upgrade Rules & Live Dry-Run Preview
-Drag-and-drop priority rules for both Radarr movies and Sonarr series, starter templates (`Top IMDb`, `Top TMDB`, `Top IMDb + TMDB`, `New Releases` / `New Series`), and a live dry-run **Test rules** modal showing every condition check before a rule ever touches a real request.
+Drag-and-drop priority rules for both Radarr movies and Sonarr series, starter templates (`Top IMDb`, `Top TMDB`, `Rotten Tomatoes`, `Metacritic`, `Top Trakt`, `New Releases`, `Top rated`, `New Series`), and a live dry-run **Test rules** modal showing every condition check before a rule ever touches a real request.
 
 ![Relayarr Upgrade Rules](docs/screenshots/rules.png)
 
@@ -167,7 +160,7 @@ Relayarr's endpoint allowlists are audited directly against `seerr-team/seerr`. 
 
 ## Quickstart (Docker Compose)
 
-[`compose.yaml`](compose.yaml) is the only Compose file. It starts Relayarr and the MCP sidecar. No required environment variables, no manual `mkdir`, and no `chown` — state lives in a named Docker volume (`relayarr_data`, inheriting `uid 10001` ownership automatically) and Relayarr auto-detects a fresh first-time boot.
+[`compose.yaml`](compose.yaml) is the only Compose file. It starts Relayarr. No required environment variables, no manual `mkdir`, and no `chown` — state lives in a named Docker volume (`relayarr_data`, inheriting `uid 10001` ownership automatically) and Relayarr auto-detects a fresh first-time boot.
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/yodie98/relayarr/main/compose.yaml
@@ -176,11 +169,11 @@ docker compose up -d
 
 1. Open **`http://127.0.0.1:8790/admin/ui/`** on the Docker host (or your reverse-proxy HTTPS URL).
 2. On the **first-run setup screen**, create your admin password — Relayarr automatically generates and saves a 48-character caller key for Seerr behind the scenes.
-3. Go to **Settings → Services** and configure **Radarr**, **Sonarr**, **TMDB**, and *(optionally)* **Tautulli**. On a shared Docker network use `http://radarr:7878/api/v3`, `http://sonarr:8989/api/v3`, and `http://tautulli:8181/api/v2`. A private IP or HTTPS URL works too. Choose your allowed root folders and save. All changes hot-reload live without restarting.
+3. Go to **Settings → Services** and configure **Radarr**, **Sonarr**, and *(optionally)* **Tautulli**. On a shared Docker network use `http://radarr:7878/api/v3`, `http://sonarr:8989/api/v3`, and `http://tautulli:8181/api/v2`. A private IP or HTTPS URL works too. Choose your allowed root folders and save. Movie scores and ids come from Radarr. Series ids and the one series rating come from Sonarr. All changes hot-reload live without restarting.
 4. Go to **Settings → Services → Seerr**, enter your Seerr URL & API key, and click **Auto-configure** (or copy the generated proxy URLs and caller key into Seerr manually). Give Seerr the data port (`:8787`), not `:8790`.
-5. Lock down Seerr with a **default-deny local LAN firewall policy** (block all RFC1918 traffic from Seerr, allowing only Relayarr `:8787`/`:443`, your media server port if local, and DNS). Deny `:8790` and `:8788`.
-6. *(Optional)* Create upgrade rules under **Upgrade rules** (or start from `Top IMDb`, `Top TMDB`, `Top IMDb + TMDB`, `New Releases`, or `New Series`) — changes apply live with zero restarts.
-7. *(Optional)* Configure **Settings → Admin → Auth & OIDC** for OIDC SSO and add **Discord / Ntfy / Webhook / SMTP** alerts under **Settings → Notifications**. File-backed secrets (`RELAYARR_ADMIN_KEY_FILE` and the other `*_FILE` variables) are optional mounts on this same file. MCP is already listening on **`http://127.0.0.1:8788/mcp`**.
+5. Lock down Seerr with a **default-deny local LAN firewall policy** (block all RFC1918 traffic from Seerr, allowing only Relayarr `:8787`/`:443`, your media server port if local, and DNS). Deny `:8790`.
+6. *(Optional)* Create upgrade rules under **Upgrade rules** (or start from `Top IMDb`, `Top TMDB`, `Rotten Tomatoes`, `Metacritic`, `Top Trakt`, `New Releases`, `Top rated`, or `New Series`) — changes apply live with zero restarts.
+7. *(Optional)* Configure **Settings → Admin → Auth & OIDC** for OIDC SSO and add **Discord / Ntfy / Webhook / SMTP** alerts under **Settings → Notifications**. File-backed secrets (`RELAYARR_ADMIN_KEY_FILE` and the other `*_FILE` variables) are optional mounts on this same file. Turn on MCP under **Settings → Admin → API**. It listens at **`/mcp` on the admin port** (`http://127.0.0.1:8790/mcp`).
 
 ---
 
@@ -198,14 +191,14 @@ Follow https://raw.githubusercontent.com/yodie98/relayarr/main/docs/ai-setup-pro
 
 ## Container posture
 
-[`compose.yaml`](compose.yaml) runs read-only as non-root, with separate data and admin listeners and the **MCP sidecar**. The gateway calls Radarr, Sonarr, and Tautulli directly. Mounted `*_KEY_FILE` secrets (`0600`, `uid 10001`) stay optional so a first boot can still create the admin password in the browser.
+[`compose.yaml`](compose.yaml) runs read-only as non-root, with separate data and admin listeners. MCP is optional and uses the admin listener. The gateway calls Radarr, Sonarr, and Tautulli directly. Mounted `*_KEY_FILE` secrets (`0600`, `uid 10001`) stay optional so a first boot can still create the admin password in the browser.
 
 - **Container posture:** runs as `10001:10001`, `read_only: true`, `cap_drop: [ALL]`, `security_opt: ["no-new-privileges:true"]`, `pids_limit: 64`, `mem_limit: 256m` on the gateway, `tmpfs` `/tmp` (`noexec,nosuid`).
 - **Log hygiene:** the gateway strips `apikey` off the query Seerr sent, then calls the backend with the real key in `X-Api-Key`. The audit log records the caller, route, and result. It does not record that key.
 - **OIDC access control:** When enabling OIDC SSO, always set **Allowed users** (`RELAYARR_OIDC_ALLOWED_USERS`) or **Allowed groups** (`RELAYARR_OIDC_ALLOWED_GROUPS`) unless your IdP itself restricts which users can sign into the Relayarr client (for example, a dedicated Pocket ID or Authentik app binding). Never point a shared/public IdP (Google, Microsoft, Auth0, Okta) at an exposed Admin UI without an allowlist — see [`SECURITY.md`](SECURITY.md#oidc-access-control-trust-model).
 - **Reverse-proxy rate limiting:** Set `RELAYARR_TRUST_PROXY=true` only when Relayarr sits behind a trusted reverse proxy so password login rate limiting honors `X-Forwarded-For` without allowing direct-LAN spoofing.
 - **State permissions:** persistent SQLite/JSON state (`radarr.db`, `sonarr.db`, `audit.db`, `settings.json`, `rules.json`, `api-keys.json`) is written `0600`/`0700` under `/var/lib/relayarr`.
-- **Image pin:** `compose.yaml` uses `ghcr.io/yodie98/relayarr:latest` unless `RELAYARR_IMAGE` is set, so it tracks the current published release. Pin a version tag (`ghcr.io/yodie98/relayarr:0.2.6`) or an image digest for a reproducible deploy.
+- **Image pin:** `compose.yaml` uses `ghcr.io/yodie98/relayarr:latest` unless `RELAYARR_IMAGE` is set, so it tracks the current published release. Pin a version tag (`ghcr.io/yodie98/relayarr:0.2.7`) or an image digest for a reproducible deploy.
 - **Unauthenticated surface:** the admin UI assets (the SPA, including the login page) and the auth endpoints `GET /admin/api/auth/session`, `POST /admin/api/auth/login`, `POST /admin/api/auth/logout`, and `POST /admin/api/auth/setup`. Setup accepts a password only while first-run setup is still open; after that it returns 403. Every other admin route requires a session, OIDC token, admin key, or API key. Radarr, Sonarr, and Tautulli require their caller keys. There is no health URL on either listener.
 
 <details>
@@ -230,12 +223,11 @@ Follow https://raw.githubusercontent.com/yodie98/relayarr/main/docs/ai-setup-pro
 | `RADARR_POLICY_FILE` | Default `/app/config/policy.json` | Optional TMDB ID allowlist (`{"version":"...", "approved_4k_tmdb_ids":[...]}`) checked by the `In approved snapshot` rule condition. The baked-in image file is a 3-title demo (`13377`, `27205`, `533535`); mount your own file to use that condition in production. |
 | `SONARR_URL`, `SONARR_KEY_FILE`, `SONARR_ROOT_FOLDERS` | Optional* | Pre-seed Sonarr upstream URL, backend API key file, and JSON array of allowed root folders. |
 | `TAUTULLI_URL`, `TAUTULLI_KEY_FILE` | Optional | Pre-seed optional Tautulli upstream URL and backend API key file. |
-| `TMDB_KEY_FILE` / `TMDB_API_KEY` | Optional* | Pre-seed the TMDB v3 read-only API key. Prefer the file. |
 | `RELAYARR_OIDC_ISSUER`, `RELAYARR_OIDC_CLIENT_ID`, `RELAYARR_OIDC_AUDIENCE`, `RELAYARR_OIDC_PROVIDER` | Optional | Pre-seed OIDC PKCE SSO (also configurable live in **Settings → Admin → Auth & OIDC**). The redirect URI is the browser origin plus `/admin/ui/`, not a separate base-URL variable. |
 | `RELAYARR_OIDC_ALLOWED_USERS`, `RELAYARR_OIDC_ALLOWED_GROUPS` | Recommended w/ OIDC | Comma-separated emails/usernames/subs or groups allowed to sign in via OIDC. |
 | `RELAYARR_SMTP_HOST`, `RELAYARR_SMTP_PORT`, `RELAYARR_SMTP_USERNAME`, `RELAYARR_SMTP_PASSWORD` / `RELAYARR_SMTP_PASSWORD_FILE`, `RELAYARR_SMTP_FROM`, `RELAYARR_SMTP_TO`, `RELAYARR_SMTP_STARTTLS` | Optional | SMTP alert fallback used only when notifications have not been saved in the UI. |
 | `RELAYARR_TRUST_PROXY` | Optional | Set `true` only behind a trusted reverse proxy to read `X-Forwarded-For` for login rate limiting. |
-| `MCP_TRANSPORT`, `MCP_HOST`, `MCP_PORT`, `RELAYARR_ADMIN_BASE_URL` | MCP sidecar | [`compose.yaml`](compose.yaml) runs `streamable-http` on `0.0.0.0:8788` (published at `127.0.0.1:8788`) and calls `http://relayarr:8790`. The binary default bind is `127.0.0.1:8788`. HTTP MCP uses a static Bearer token, not OAuth. |
+| `MCP_TRANSPORT`, `MCP_HOST`, `MCP_PORT`, `RELAYARR_ADMIN_BASE_URL`, `RELAYARR_ADMIN_KEY` | Optional, `relayarr mcp` only | Used by the standalone `relayarr mcp` command (local stdio, or a separate HTTP process). The Compose service does not use them. HTTP MCP in the gateway is the admin port’s `/mcp` path and an API key. |
 
 *\*All service URLs, API keys, root folders, OIDC settings, and notifications can be configured directly in the Admin UI — no `.env` file required.*
 

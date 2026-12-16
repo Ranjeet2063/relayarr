@@ -148,7 +148,7 @@ export function CommandPalette({ open, onOpenChange, nav }: {
               <CommandItem onSelect={() => run(() => nav.onTab("settings", { section: "status" }))}>
                 <ListChecks className="size-4" /> System checks
               </CommandItem>
-              {(["seerr", "radarr", "sonarr", "tautulli", "tmdb"] as const).map((svc) => (
+              {(["seerr", "radarr", "sonarr", "tautulli"] as const).map((svc) => (
                 <CommandItem key={svc} onSelect={() => run(() => nav.onTab("settings", { section: "services", service: svc }))}>
                   <img src={`/admin/ui/icons/${svc}.ico`} alt="" className="size-4 rounded-[3px]" />
                   Settings · {svc.charAt(0).toUpperCase() + svc.slice(1)}

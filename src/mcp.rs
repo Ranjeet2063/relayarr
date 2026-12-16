@@ -165,10 +165,10 @@ pub fn tools_list() -> Vec<Value> {
         tool_def("relayarr_profiles", "List valid quality profiles for radarr|sonarr.", json!({
             "service": {"type": "string"}
         }), &["service"], true, false),
-        tool_def("relayarr_search_person", "Search TMDB people (cast/directors) by name for rule conditions.", json!({
+        tool_def("relayarr_search_person", "Cast and director names are typed into the rule. This search returns no results.", json!({
             "q": {"type": "string"}
         }), &["q"], true, false),
-        tool_def("relayarr_search_company", "Search TMDB companies (studios) by name for rule conditions.", json!({
+        tool_def("relayarr_search_company", "Studio names are typed into the rule. This search returns no results.", json!({
             "q": {"type": "string"}
         }), &["q"], true, false),
         tool_def("relayarr_search_series", "Search series by title via Sonarr lookup (returns TVDB ids).", json!({

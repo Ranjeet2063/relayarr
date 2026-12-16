@@ -20,8 +20,7 @@ pub fn default_settings_value() -> Value {
         "services": {
             "radarr": { "url": "", "backend_key": "", "caller_key": "" },
             "sonarr": { "url": "", "backend_key": "", "caller_key": "" },
-            "tautulli": { "url": "", "backend_key": "", "caller_key": "" },
-            "tmdb": { "base_url": "", "api_key": "" }
+            "tautulli": { "url": "", "backend_key": "", "caller_key": "" }
         },
         "smtp": {
             "host": "",
@@ -35,6 +34,7 @@ pub fn default_settings_value() -> Value {
         "runtime": {},
         "roots": { "radarr": [], "sonarr": [] },
         "app": { "url": "", "service_url": "" },
+        "mcp": { "enabled": false },
         "gateway": { "seerr_key": "" },
         "seerr": { "url": "", "api_key": "" },
         "admin": {},
@@ -53,7 +53,6 @@ pub fn default_settings_value() -> Value {
 fn service_fields(svc: &str) -> Option<&'static [&'static str]> {
     match svc {
         "radarr" | "sonarr" | "tautulli" => Some(&["url", "backend_key", "caller_key"]),
-        "tmdb" => Some(&["base_url", "api_key"]),
         _ => None,
     }
 }
@@ -76,6 +75,37 @@ fn validate_key(field: &str, value: &str) -> Result<(), String> {
         return Err(format!(
             "{field} must be at least {minimum} characters (or omit/null to keep/clear)"
         ));
+    }
+    Ok(())
+}
+
+fn validate_mcp_patch(sec: &Value) -> Result<(), String> {
+    if sec.is_null() {
+        return Ok(());
+    }
+    let sobj = sec
+        .as_object()
+        .ok_or_else(|| "mcp must be an object".to_string())?;
+    for (field, value) in sobj {
+        match field.as_str() {
+            "enabled" => {
+                if !(value.is_boolean() || value.is_null()) {
+                    return Err("mcp.enabled must be a boolean".to_string());
+                }
+            }
+            "url" => {
+                if value.is_null() {
+                    continue;
+                }
+                let s = value
+                    .as_str()
+                    .ok_or_else(|| "mcp.url must be a string or null".to_string())?;
+                if !s.trim().is_empty() {
+                    validate_app_url(s).map_err(|e| e.replace("app.url", "mcp.url"))?;
+                }
+            }
+            _ => return Err(format!("unknown mcp field '{field}'")),
+        }
     }
     Ok(())
 }
@@ -382,7 +412,7 @@ pub fn validate_patch(patch: &Value) -> Result<(), String> {
     }
 
     if let Some(sec) = obj.get("mcp") {
-        validate_url_fields("mcp", sec, &["url"])?;
+        validate_mcp_patch(sec)?;
     }
     if let Some(sec) = obj.get("app") {
         validate_url_fields("app", sec, &["url", "service_url"])?;
@@ -452,7 +482,7 @@ fn merge_loaded(raw: &Map<String, Value>) -> Value {
     let mut data = default_settings_value();
 
     if let Some(services) = raw.get("services").and_then(|v| v.as_object()) {
-        for name in ["radarr", "sonarr", "tautulli", "tmdb"] {
+        for name in ["radarr", "sonarr", "tautulli"] {
             if let Some(saved) = services.get(name).and_then(|v| v.as_object()) {
                 for field in service_fields(name).unwrap_or(&[]) {
                     if let Some(s) = saved.get(*field).and_then(|v| v.as_str()) {
@@ -552,6 +582,13 @@ fn merge_loaded(raw: &Map<String, Value>) -> Value {
         .and_then(|v| v.as_str())
     {
         data["app"]["service_url"] = Value::String(u.to_string());
+    }
+    if let Some(enabled) = raw
+        .get("mcp")
+        .and_then(|v| v.get("enabled"))
+        .and_then(|v| v.as_bool())
+    {
+        data["mcp"]["enabled"] = Value::Bool(enabled);
     }
 
     if let Some(admin) = raw.get("admin").and_then(|v| v.as_object()) {
@@ -795,7 +832,20 @@ impl SettingsStore {
             }
         }
 
-        for section_name in ["mcp", "app"] {
+        if let Some(sec) = patch.get("mcp").and_then(|v| v.as_object()) {
+            if let Some(enabled) = sec.get("enabled").and_then(|v| v.as_bool()) {
+                new["mcp"]["enabled"] = Value::Bool(enabled);
+            }
+            if let Some(value) = sec.get("url") {
+                if value.is_null() || value.as_str().is_some_and(|s| s.trim().is_empty()) {
+                    new["app"]["url"] = Value::String(String::new());
+                } else if let Some(s) = value.as_str() {
+                    new["app"]["url"] = Value::String(validate_app_url(s)?);
+                }
+            }
+        }
+
+        for section_name in ["app"] {
             if let Some(sec) = patch.get(section_name).and_then(|v| v.as_object()) {
                 for (field, value) in sec {
                     if value.is_null() || value.as_str().is_some_and(|s| s.trim().is_empty()) {
@@ -932,50 +982,43 @@ impl SettingsStore {
     pub fn public_view(&self, effective: &Value, admin_effective: Option<Value>) -> Value {
         let data = self.data.read().unwrap();
         let mut services = Map::new();
-        for name in ["radarr", "sonarr", "tautulli", "tmdb"] {
-            let url_field = if name == "tmdb" { "base_url" } else { "url" };
-            let key_field = if name == "tmdb" { "api_key" } else { "backend_key" };
+        for name in ["radarr", "sonarr", "tautulli"] {
             let eff = effective.get(name);
             let saved = &data["services"][name];
-            let saved_url = saved.get(url_field).and_then(|v| v.as_str()).unwrap_or("");
+            let saved_url = saved.get("url").and_then(|v| v.as_str()).unwrap_or("");
             let eff_url = eff
-                .and_then(|e| e.get(url_field))
+                .and_then(|e| e.get("url"))
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.is_empty())
                 .unwrap_or(saved_url);
-            let saved_key = saved.get(key_field).and_then(|v| v.as_str()).unwrap_or("");
+            let saved_key = saved.get("backend_key").and_then(|v| v.as_str()).unwrap_or("");
             let eff_key = eff
-                .and_then(|e| e.get(key_field))
+                .and_then(|e| e.get("backend_key"))
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.is_empty())
                 .unwrap_or(saved_key);
-            let mut entry = Map::new();
-            entry.insert(url_field.to_string(), Value::String(eff_url.to_string()));
-            entry.insert("url_override".to_string(), Value::Bool(!saved_url.is_empty()));
-            entry.insert(
-                "key".to_string(),
+            let saved_ck = saved.get("caller_key").and_then(|v| v.as_str()).unwrap_or("");
+            let eff_ck = eff
+                .and_then(|e| e.get("caller_key"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            services.insert(
+                name.to_string(),
                 json!({
-                    "set": !eff_key.is_empty(),
-                    "fp": fingerprint(eff_key),
-                    "override_set": !saved_key.is_empty(),
-                }),
-            );
-            if name != "tmdb" {
-                let saved_ck = saved.get("caller_key").and_then(|v| v.as_str()).unwrap_or("");
-                let eff_ck = eff
-                    .and_then(|e| e.get("caller_key"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
-                entry.insert(
-                    "caller_key".to_string(),
-                    json!({
+                    "url": eff_url,
+                    "url_override": !saved_url.is_empty(),
+                    "key": {
+                        "set": !eff_key.is_empty(),
+                        "fp": fingerprint(eff_key),
+                        "override_set": !saved_key.is_empty(),
+                    },
+                    "caller_key": {
                         "set": !eff_ck.is_empty(),
                         "fp": fingerprint(eff_ck),
                         "override_set": !saved_ck.is_empty(),
-                    }),
-                );
-            }
-            services.insert(name.to_string(), Value::Object(entry));
+                    },
+                }),
+            );
         }
 
         let smtp = &data["smtp"];
@@ -1038,6 +1081,13 @@ impl SettingsStore {
                     "fp": fingerprint(gw_seerr_key),
                     "override_set": !gw_seerr_key.is_empty(),
                 },
+            },
+            "mcp": {
+                "enabled": data
+                    .get("mcp")
+                    .and_then(|v| v.get("enabled"))
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
             },
             "load_error": self.load_error,
         });

@@ -39,14 +39,16 @@ import { api, fmtRelativeTs, fmtTs, type SearchHit } from "@/api";
 
 type Kind = "int" | "float" | "str" | "bool" | "list_str" | "list_int";
 const RADARR_FIELDS: Record<string, Kind> = {
-  tmdb_id: "int", title: "str", year: "int", release_age_days: "int", is_current_year: "bool",
-  rating: "float", votes: "int", imdb_rating: "float", imdb_votes: "int", runtime: "int",
+  tmdb_id: "int", imdb_id: "str", title: "str", year: "int", release_age_days: "int", is_current_year: "bool",
+  rating: "float", votes: "int", imdb_rating: "float", imdb_votes: "int",
+  trakt_rating: "float", trakt_votes: "int", metacritic: "float", rotten_tomatoes: "float",
+  runtime: "int",
   popularity: "float", original_language: "str", genre: "list_str", studio_id: "list_int",
   studio: "list_str", collection_id: "int", director: "list_str", cast: "list_str",
   in_approved_snapshot: "bool", adult: "bool",
 };
 const SONARR_FIELDS: Record<string, Kind> = {
-  tvdb_id: "int", tmdb_id: "int", title: "str", year: "int",
+  tvdb_id: "int", tvmaze_id: "int", tvrage_id: "int", imdb_id: "str", tmdb_id: "int", title: "str", year: "int",
   rating: "float", votes: "int", imdb_rating: "float", imdb_votes: "int",
   is_current_year: "bool",
   genre: "list_str", network: "str", seasons_count: "int", monitored_seasons_count: "int",
@@ -58,12 +60,12 @@ const NUM_CMP = ["eq", "ne", "gt", "gte", "lt", "lte"];
 const ID_OPS = ["eq", "ne", "in_list"];
 const LIST_OPS = ["contains", "not_contains", "contains_any", "contains_all"];
 const FIELD_OPS: Record<string, string[]> = {
-  tmdb_id: ID_OPS, tvdb_id: ID_OPS, collection_id: ID_OPS, requested_profile_id: ID_OPS,
+  tmdb_id: ID_OPS, tvdb_id: ID_OPS, tvmaze_id: ID_OPS, tvrage_id: ID_OPS, imdb_id: ID_OPS, collection_id: ID_OPS, requested_profile_id: ID_OPS,
   title: ["eq", "ne", "contains"], network: ["eq", "ne", "contains"],
   original_language: ["eq", "ne", "in_list"],
-  year: NUM_CMP, release_age_days: NUM_CMP, votes: NUM_CMP, imdb_votes: NUM_CMP, runtime: NUM_CMP,
+  year: NUM_CMP, release_age_days: NUM_CMP, votes: NUM_CMP, imdb_votes: NUM_CMP, trakt_votes: NUM_CMP, runtime: NUM_CMP,
   seasons_count: NUM_CMP, monitored_seasons_count: NUM_CMP,
-  rating: NUM_CMP, imdb_rating: NUM_CMP, popularity: NUM_CMP,
+  rating: NUM_CMP, imdb_rating: NUM_CMP, trakt_rating: NUM_CMP, metacritic: NUM_CMP, rotten_tomatoes: NUM_CMP, popularity: NUM_CMP,
   genre: LIST_OPS, studio_id: LIST_OPS, studio: LIST_OPS, director: LIST_OPS, cast: LIST_OPS,
   in_approved_snapshot: ["is_true", "is_false"], adult: ["is_true", "is_false"],
   is_current_year: ["is_true", "is_false"],
@@ -80,9 +82,10 @@ const GENRES = ["Action", "Adventure", "Animation", "Comedy", "Crime", "Document
   "Fantasy", "History", "Horror", "Music", "Mystery", "Romance", "Science Fiction", "Thriller", "War", "Western"];
 
 const FIELD_LABELS: Record<string, string> = {
-  tmdb_id: "TMDB ID", tvdb_id: "TVDB ID", title: "Title", year: "Year",
+  tmdb_id: "TMDB ID", tvdb_id: "TVDB ID", tvmaze_id: "TVmaze ID", tvrage_id: "TVRage ID", imdb_id: "IMDb ID", title: "Title", year: "Year",
   release_age_days: "Release age (days)", is_current_year: "Current year or newer",
   rating: "TMDB rating", votes: "TMDB votes", imdb_rating: "IMDb rating", imdb_votes: "IMDb votes",
+  trakt_rating: "Trakt rating", trakt_votes: "Trakt votes", metacritic: "Metacritic", rotten_tomatoes: "Rotten Tomatoes",
   runtime: "Runtime (min)", popularity: "Popularity", original_language: "Original language",
   genre: "Genre", studio_id: "Studio (TMDB id)", studio: "Studio", collection_id: "Collection ID",
   director: "Director", cast: "Cast", in_approved_snapshot: "In approved snapshot (RADARR_POLICY_FILE)", adult: "Adult",
@@ -108,7 +111,7 @@ const TEMPLATES: Record<"radarr" | "sonarr", RuleTemplate[]> = {
     {
       label: "Top IMDb",
       subtitle: "IMDb ≥ 7.5 · 50k+ votes",
-      description: "Upgrades widely voted, highly rated movies using IMDb ratings from Radarr.",
+      description: "Upgrades widely voted, highly rated movies using the IMDb score Radarr stores.",
       name: "Top IMDb",
       match: "all",
       actionType: "apply_profile",
@@ -120,7 +123,7 @@ const TEMPLATES: Record<"radarr" | "sonarr", RuleTemplate[]> = {
     {
       label: "Top TMDB",
       subtitle: "TMDB ≥ 7.5 · 2k+ votes",
-      description: "Upgrades highly rated movies using TMDB community ratings and vote counts.",
+      description: "Upgrades highly rated movies using the TMDB score Radarr stores.",
       name: "Top TMDB",
       match: "all",
       actionType: "apply_profile",
@@ -132,7 +135,7 @@ const TEMPLATES: Record<"radarr" | "sonarr", RuleTemplate[]> = {
     {
       label: "Top IMDb + TMDB",
       subtitle: "IMDb ≥ 7.5 · TMDB ≥ 7.5",
-      description: "Upgrades movies that score highly on both IMDb and TMDB with strong vote counts.",
+      description: "Upgrades movies that score highly on both the IMDb and TMDB scores Radarr stores.",
       name: "Top Rated",
       match: "all",
       actionType: "apply_profile",
@@ -141,6 +144,36 @@ const TEMPLATES: Record<"radarr" | "sonarr", RuleTemplate[]> = {
         { field: "imdb_votes", op: "gte", value: "50000" },
         { field: "rating", op: "gte", value: "7.5" },
         { field: "votes", op: "gte", value: "2000" },
+      ],
+    },
+    {
+      label: "Rotten Tomatoes",
+      subtitle: "Tomatometer ≥ 80",
+      description: "Upgrades movies with a Rotten Tomatoes score of 80 or higher from Radarr.",
+      name: "Rotten Tomatoes",
+      match: "all",
+      actionType: "apply_profile",
+      conditions: [{ field: "rotten_tomatoes", op: "gte", value: "80" }],
+    },
+    {
+      label: "Metacritic",
+      subtitle: "Metascore ≥ 70",
+      description: "Upgrades movies with a Metacritic score of 70 or higher from Radarr.",
+      name: "Metacritic",
+      match: "all",
+      actionType: "apply_profile",
+      conditions: [{ field: "metacritic", op: "gte", value: "70" }],
+    },
+    {
+      label: "Top Trakt",
+      subtitle: "Trakt ≥ 8 · 1k+ votes",
+      description: "Upgrades movies using the Trakt score and vote count Radarr stores.",
+      name: "Top Trakt",
+      match: "all",
+      actionType: "apply_profile",
+      conditions: [
+        { field: "trakt_rating", op: "gte", value: "8" },
+        { field: "trakt_votes", op: "gte", value: "1000" },
       ],
     },
     {
@@ -155,41 +188,15 @@ const TEMPLATES: Record<"radarr" | "sonarr", RuleTemplate[]> = {
   ],
   sonarr: [
     {
-      label: "Top IMDb",
-      subtitle: "IMDb ≥ 7.5 · 25k+ votes",
-      description: "Upgrades widely voted, highly rated series using IMDb ratings from Sonarr.",
-      name: "Top IMDb",
+      label: "Top rated",
+      subtitle: "Rating ≥ 7.5 · 25k+ votes",
+      description: "Upgrades widely voted, highly rated series using the rating Sonarr stores.",
+      name: "Top rated",
       match: "all",
       actionType: "apply_profile",
       conditions: [
         { field: "imdb_rating", op: "gte", value: "7.5" },
         { field: "imdb_votes", op: "gte", value: "25000" },
-      ],
-    },
-    {
-      label: "Top TMDB",
-      subtitle: "TMDB ≥ 7.5 · 1k+ votes",
-      description: "Upgrades highly rated series using TMDB community ratings and vote counts.",
-      name: "Top TMDB",
-      match: "all",
-      actionType: "apply_profile",
-      conditions: [
-        { field: "rating", op: "gte", value: "7.5" },
-        { field: "votes", op: "gte", value: "1000" },
-      ],
-    },
-    {
-      label: "Top IMDb + TMDB",
-      subtitle: "IMDb ≥ 7.5 · TMDB ≥ 7.5",
-      description: "Upgrades series that score highly on both IMDb and TMDB with strong vote counts.",
-      name: "Top Rated",
-      match: "all",
-      actionType: "apply_profile",
-      conditions: [
-        { field: "imdb_rating", op: "gte", value: "7.5" },
-        { field: "imdb_votes", op: "gte", value: "25000" },
-        { field: "rating", op: "gte", value: "7.5" },
-        { field: "votes", op: "gte", value: "1000" },
       ],
     },
     {
@@ -203,7 +210,11 @@ const TEMPLATES: Record<"radarr" | "sonarr", RuleTemplate[]> = {
     },
   ],
 };
-const fieldLabel = (f: string) => FIELD_LABELS[f] || f;
+const fieldLabel = (f: string, service?: "radarr" | "sonarr") => {
+  if (service === "sonarr" && f === "imdb_rating") return "Rating";
+  if (service === "sonarr" && f === "imdb_votes") return "Votes";
+  return FIELD_LABELS[f] || f;
+};
 
 interface Cond { field: string; op: string; value: string | string[] | number[] }
 
@@ -335,12 +346,9 @@ function ConditionValue({ service, cond, onChange }: { service: string; cond: Co
   const multi = cond.op === "contains_any" || cond.op === "contains_all";
   if (multi && kind === "list_str") {
     const values = asStringArray(cond.value);
-    if (cond.field === "cast" || cond.field === "director")
-      return <MultiSearchEditor values={values} onChange={onChange} fetcher={api.searchPerson} placeholder="Add person" />;
-    if (cond.field === "studio")
-      return <MultiSearchEditor values={values} onChange={onChange} fetcher={api.searchCompany} placeholder="Add studio" />;
     if (cond.field === "genre")
       return <MultiSearchEditor values={values} onChange={onChange} staticOptions={GENRES} placeholder="Add genre" />;
+    return <ChipsInput values={values} onChange={(v) => onChange(v.map(String))} placeholder={cond.field === "studio" ? "Studio" : "Name"} />;
   }
   if (multi && kind === "list_int")
     return <ChipsInput values={asStringArray(cond.value)} onChange={(v) => onChange(v.map(Number))} numeric placeholder="Company id" />;
@@ -348,10 +356,6 @@ function ConditionValue({ service, cond, onChange }: { service: string; cond: Co
     return <ChipsInput values={asStringArray(cond.value)} onChange={(v: (string | number)[]) => onChange(v as unknown as Cond["value"])} numeric={kind === "int"} placeholder={kind === "int" ? "Add id" : "Add value"} />;
 
   const single = Array.isArray(cond.value) ? cond.value.join(", ") : cond.value;
-  if (cond.field === "cast" || cond.field === "director")
-    return <SearchCombobox value={single} onChange={(v) => onChange(v)} fetcher={api.searchPerson} placeholder="Search TMDB people…" className="w-full min-w-0 flex-1" />;
-  if (cond.field === "studio")
-    return <SearchCombobox value={single} onChange={(v) => onChange(v)} fetcher={api.searchCompany} placeholder="Search TMDB companies…" className="w-full min-w-0 flex-1" />;
   if (cond.field === "genre")
     return <SearchCombobox value={single} onChange={(v) => onChange(v)} staticOptions={GENRES} placeholder="Pick a genre…" className="w-full min-w-0 flex-1" />;
   if (cond.field === "title")
@@ -375,7 +379,7 @@ function ConditionValue({ service, cond, onChange }: { service: string; cond: Co
   );
 }
 
-const NO_GROUP_FIELDS = new Set(["year", "tmdb_id", "tvdb_id", "collection_id", "studio_id", "requested_profile_id"]);
+const NO_GROUP_FIELDS = new Set(["year", "tmdb_id", "tvdb_id", "tvmaze_id", "tvrage_id", "collection_id", "studio_id", "requested_profile_id"]);
 
 function formatValue(v: unknown, field?: string): string {
   if (Array.isArray(v)) return v.map((item) => formatValue(item, field)).join(", ");
@@ -398,16 +402,16 @@ function formatChipValue(v: unknown, field?: string): string {
   return s.length > 42 ? `${s.slice(0, 42)}…` : s;
 }
 
-function conditionText(c: any): string {
-  const label = fieldLabel(c.field);
+function conditionText(c: any, service?: "radarr" | "sonarr"): string {
+  const label = fieldLabel(c.field, service);
   if (c.op === "is_true") return `${label} is true`;
   if (c.op === "is_false") return `${label} is false`;
   return `${label} ${OP_LABELS[c.op] || c.op} ${formatValue(c.value !== undefined ? c.value : c.expected, c.field)}`;
 }
 
-function chipText(c: any): string {
-  if (c.op === "is_true" || c.op === "is_false") return conditionText(c);
-  return `${fieldLabel(c.field)} ${OP_LABELS[c.op] || c.op} ${formatChipValue(c.value, c.field)}`;
+function chipText(c: any, service?: "radarr" | "sonarr"): string {
+  if (c.op === "is_true" || c.op === "is_false") return conditionText(c, service);
+  return `${fieldLabel(c.field, service)} ${OP_LABELS[c.op] || c.op} ${formatChipValue(c.value, c.field)}`;
 }
 
 const byPriority = (a: any, b: any) => (a.priority ?? 100) - (b.priority ?? 100) || String(a.name || "").localeCompare(String(b.name || ""));
@@ -577,7 +581,7 @@ function RuleForm({ service, profiles, rootFolders, initialRule, appendPriority,
                           <ul className="flex flex-col gap-1 font-mono text-[11px]">
                             {tpl.conditions.map((c, idx) => (
                               <li key={idx}>
-                                {fieldLabel(c.field)} {OP_LABELS[c.op] || c.op} {Array.isArray(c.value) ? c.value.join(", ") : c.value}
+                                {fieldLabel(c.field, service)} {OP_LABELS[c.op] || c.op} {Array.isArray(c.value) ? c.value.join(", ") : c.value}
                               </li>
                             ))}
                           </ul>
@@ -651,8 +655,8 @@ function RuleForm({ service, profiles, rootFolders, initialRule, appendPriority,
                     value={c.field}
                     onValueChange={(v) => setConds(conds.map((x, j) => j === i ? { field: v, op: opsForField(v, fields[v])[0], value: "" } : x))}
                   >
-                    <SelectTrigger className="w-full sm:w-44"><SelectValue /></SelectTrigger>
-                    <SelectContent>{Object.keys(fields).map((f) => <SelectItem key={f} value={f}>{fieldLabel(f)}</SelectItem>)}</SelectContent>
+                    <SelectTrigger className="w-full sm:w-52"><SelectValue /></SelectTrigger>
+                    <SelectContent>{Object.keys(fields).filter((f) => service !== "sonarr" || (f !== "rating" && f !== "votes") || c.field === f).map((f) => <SelectItem key={f} value={f}>{fieldLabel(f, service)}</SelectItem>)}</SelectContent>
                   </Select>
                   <Select
                     value={c.op}
@@ -810,7 +814,7 @@ function RuleForm({ service, profiles, rootFolders, initialRule, appendPriority,
                   <div className="divide-y">
                     {(testRes.rules_trace?.[0]?.checks || []).map((c: any, ci: number) => (
                       <div key={ci} className="flex flex-wrap items-center justify-between gap-2 py-1.5 first:pt-0 last:pb-0">
-                        <span className="text-foreground/90">{conditionText(c)}</span>
+                        <span className="text-foreground/90">{conditionText(c, service)}</span>
                         <span className="flex items-center gap-1.5 text-muted-foreground">
                           <span className="max-w-44 truncate font-mono text-[11px]" title={formatValue(c.actual, c.field)}>
                             {formatValue(c.actual, c.field)}
@@ -970,7 +974,7 @@ function TestRulesDialog({ service, open, onOpenChange, initialId }: {
                       <ul className="mt-2 divide-y border-t pt-1.5">
                         {t.checks.map((c: any, i: number) => (
                           <li key={i} className="flex flex-wrap items-center justify-between gap-2 py-1 text-xs first:pt-0 last:pb-0">
-                            <span className="text-foreground/90">{conditionText(c)}</span>
+                            <span className="text-foreground/90">{conditionText(c, service)}</span>
                             <span className="flex items-center gap-1.5 text-muted-foreground">
                               <span className="max-w-44 truncate font-mono text-[11px]" title={formatValue(c.actual, c.field)}>
                                 {formatValue(c.actual, c.field)}
@@ -994,8 +998,9 @@ function TestRulesDialog({ service, open, onOpenChange, initialId }: {
   );
 }
 
-function SortableRuleRow({ rule, stat, onEdit, onDelete, onDuplicate, onToggle }: {
+function SortableRuleRow({ rule, service, stat, onEdit, onDelete, onDuplicate, onToggle }: {
   rule: any;
+  service: "radarr" | "sonarr";
   stat?: { hits: number; last_ts: number };
   onEdit: (r: any) => void;
   onDelete: (r: any) => void;
@@ -1027,12 +1032,12 @@ function SortableRuleRow({ rule, stat, onEdit, onDelete, onDuplicate, onToggle }
               <Badge variant="outline" className="px-1.5 py-0 text-[10px] uppercase">ANY</Badge>
             )}
             {(rule.conditions || []).slice(0, 2).map((c: any, i: number) => (
-              <span key={i} title={conditionText(c)} className="rounded-md bg-muted px-2 py-0.5 text-xs text-foreground/80">
-                {chipText(c)}
+              <span key={i} title={conditionText(c, service)} className="rounded-md bg-muted px-2 py-0.5 text-xs text-foreground/80">
+                {chipText(c, service)}
               </span>
             ))}
             {(rule.conditions || []).length > 2 && (
-              <span title={(rule.conditions || []).slice(2).map(conditionText).join(rule.match === "any" ? " OR " : " AND ")} className="rounded-md bg-muted px-2 py-0.5 text-xs text-foreground/80">
+              <span title={(rule.conditions || []).slice(2).map((c: any) => conditionText(c, service)).join(rule.match === "any" ? " OR " : " AND ")} className="rounded-md bg-muted px-2 py-0.5 text-xs text-foreground/80">
                 +{(rule.conditions || []).length - 2}
               </span>
             )}
@@ -1237,7 +1242,7 @@ function RulesPanel({ service, initialPreviewId, onCountChange }: { service: "ra
                   </TableHeader>
                   <TableBody>
                     {rules.map((r: any) => (
-                      <SortableRuleRow key={r.id} rule={r} stat={stats[r.id] || stats[r.name]} onEdit={openEdit} onDelete={setConfirmDelete} onDuplicate={duplicate} onToggle={toggle} />
+                      <SortableRuleRow key={r.id} rule={r} service={service} stat={stats[r.id] || stats[r.name]} onEdit={openEdit} onDelete={setConfirmDelete} onDuplicate={duplicate} onToggle={toggle} />
                     ))}
                   </TableBody>
                 </Table>

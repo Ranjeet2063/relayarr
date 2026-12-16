@@ -27,11 +27,12 @@ import {
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { api, fmtRelativeTs, fmtTs } from "@/api";
 
-export function ApiSettingsSection({ view }: { view: any }) {
+export function ApiSettingsSection({ view, onSaved }: { view: any; onSaved?: () => void }) {
   const [keys, setKeys] = useState<any[] | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState("");
@@ -43,15 +44,23 @@ export function ApiSettingsSection({ view }: { view: any }) {
   const [showRevoked, setShowRevoked] = useState(false);
 
   const appBase = String(view?.app?.effective_url || view?.app?.url || "").trim().replace(/\/+$/, "").replace(/\/mcp$/, "") || window.location.origin;
-  const mcpEndpoint = (() => {
+  const mcpEndpoint = `${appBase}/mcp`;
+  const [mcpEnabled, setMcpEnabled] = useState(!!view?.mcp?.enabled);
+  useEffect(() => { setMcpEnabled(!!view?.mcp?.enabled); }, [view?.mcp?.enabled]);
+
+  async function setMcp(next: boolean) {
+    setBusy("mcp");
     try {
-      const u = new URL(appBase);
-      if (u.port === "8787") u.port = "8788";
-      return `${u.origin}/mcp`;
-    } catch {
-      return `${appBase}/mcp`;
+      await api.saveSettings({ mcp: { enabled: next } });
+      setMcpEnabled(next);
+      toast.success(next ? "MCP server enabled" : "MCP server disabled");
+      onSaved?.();
+    } catch (e) {
+      toast.error(String(e));
+    } finally {
+      setBusy("");
     }
-  })();
+  }
 
   async function load() {
     try {
@@ -136,6 +145,22 @@ export function ApiSettingsSection({ view }: { view: any }) {
 
   return (
     <div className="flex flex-col gap-4">
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <CardTitle>MCP server</CardTitle>
+            <CardDescription>
+              Served at <span className="font-mono">/mcp</span> on the same port as this admin UI. Off until you turn it on. Clients authenticate with an API key from below.
+            </CardDescription>
+          </div>
+          <Switch
+            checked={mcpEnabled}
+            disabled={busy === "mcp"}
+            onCheckedChange={(v) => void setMcp(v)}
+            aria-label="Enable MCP server"
+          />
+        </CardHeader>
+      </Card>
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
@@ -302,7 +327,7 @@ export function ApiSettingsSection({ view }: { view: any }) {
         <CardContent className="grid gap-3 sm:grid-cols-2">
           {[
             { id: "rest", label: "Admin REST API", value: `${appBase}/admin/api` },
-            { id: "mcp", label: "MCP server (optional :8788 sidecar)", value: mcpEndpoint },
+            { id: "mcp", label: "MCP server (same port as this UI)", value: mcpEndpoint },
           ].map((item) => (
             <div key={item.id} className="min-w-0 space-y-1">
               <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{item.label}</span>

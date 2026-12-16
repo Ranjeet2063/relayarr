@@ -28,7 +28,8 @@ use crate::auth::{
     revoke_session_token, trust_proxy_headers, verify_password, AdminConfig, COOKIE_NAME,
     LOGIN_WINDOW_SECS, SESSION_TTL,
 };
-use crate::metadata::{build_http_client, fetch_tmdb_tv, MetadataClassifier};
+use crate::mcp::{handle_rpc, McpClient};
+use crate::metadata::{build_http_client, MetadataClassifier};
 use crate::policy::load_policy;
 use crate::rules::{evaluate, radarr_context, sonarr_context, validate_rule, validate_rules};
 use crate::runtime::{ActiveGateway, GatewayRuntime, GatewayState};
@@ -988,9 +989,7 @@ async fn ep_status(
             "radarr": active.radarr.is_some(),
             "sonarr": active.sonarr.is_some(),
             "tautulli": rt.tautulli.is_some(),
-            "tmdb": !rt.tmdb_key.is_empty(),
         },
-        "radarr_missing_tmdb": rt.radarr.is_some() && active.radarr.is_none(),
         "counts": counts,
         "rules_count": rules_count,
         "rules_load_error": rt.rules_store.load_error(),
@@ -1192,15 +1191,6 @@ async fn ep_setup_check(
 
     let mut checks: Vec<Value> = Vec::new();
     if let Some(ref r) = rt.radarr {
-        if rt.tmdb_key.is_empty() {
-            checks.push(json!({
-                "name": "radarr tmdb dependency",
-                "ok": false,
-                "detail": "Radarr proxy is disabled until a TMDB API key is configured",
-                "group": "radarr",
-                "section": "tmdb",
-            }));
-        }
         checks.extend(
             probe_service(
                 "radarr",
@@ -1271,31 +1261,6 @@ async fn ep_setup_check(
             "detail": "Not configured (optional)",
             "group": "tautulli",
             "section": "tautulli",
-        }));
-    }
-
-    if !rt.tmdb_key.is_empty() {
-        let base = rt.tmdb_base_url.trim_end_matches('/');
-        checks.extend(
-            probe_service(
-                "tmdb",
-                &format!("{base}/movie/550"),
-                &rt.tmdb_key,
-                "tmdb",
-                "tmdb",
-                &[],
-                Some("api_key"),
-                false,
-            )
-            .await,
-        );
-    } else {
-        checks.push(json!({
-            "name": "tmdb configured",
-            "ok": false,
-            "detail": "Not configured — add API key in Settings",
-            "group": "tmdb",
-            "section": "tmdb",
         }));
     }
 
@@ -1516,7 +1481,31 @@ async fn fetch_arr_item(active: &ActiveGateway, service: &str, item_id: i64) -> 
     Some(info)
 }
 
-async fn fetch_tmdb_details(
+fn poster_from_arr(obj: &Value) -> Option<String> {
+    if let Some(u) = obj.get("remotePoster").and_then(|v| v.as_str()) {
+        if u.starts_with("http://") || u.starts_with("https://") {
+            return Some(u.to_string());
+        }
+    }
+    obj.get("images")
+        .and_then(|v| v.as_array())
+        .and_then(|imgs| {
+            imgs.iter().find_map(|img| {
+                if img.get("coverType").and_then(|v| v.as_str()) != Some("poster") {
+                    return None;
+                }
+                let u = img.get("remoteUrl").and_then(|v| v.as_str())?;
+                if u.starts_with("http://") || u.starts_with("https://") {
+                    Some(u.to_string())
+                } else {
+                    None
+                }
+            })
+        })
+}
+
+/// Title and poster for an audit row, from Radarr or Sonarr lookup.
+async fn fetch_lookup_details(
     active: &ActiveGateway,
     media_type: &str,
     tmdb_id: i64,
@@ -1528,36 +1517,56 @@ async fn fetch_tmdb_details(
             return res.clone();
         }
     }
-    let tmdb_key = &active.runtime.tmdb_key;
-    if tmdb_key.is_empty() || tmdb_id <= 0 {
+    if tmdb_id <= 0 {
         return (None, None);
     }
-    let kind = if media_type == "tv" { "tv" } else { "movie" };
-    let base = active.runtime.tmdb_base_url.trim_end_matches('/');
-    let client = build_http_client(5.0);
+    let (base, api_key, host) = if media_type == "tv" {
+        match active.runtime.sonarr.as_ref() {
+            Some(s) => (s.upstream_url.clone(), s.backend_key.clone(), None),
+            None => return (None, None),
+        }
+    } else {
+        match active.runtime.radarr.as_ref() {
+            Some(r) => (
+                r.upstream_url.clone(),
+                r.backend_key.clone(),
+                r.upstream_host.clone(),
+            ),
+            None => return (None, None),
+        }
+    };
+    let route = if media_type == "tv" {
+        "series/lookup"
+    } else {
+        "movie/lookup"
+    };
+    let Ok(client) = build_service_http_client(&base, 5.0) else {
+        return (None, None);
+    };
+    let mut req = client
+        .get(format!("{}/{route}", base.trim_end_matches('/')))
+        .header("X-Api-Key", &api_key)
+        .query(&[("term", format!("tmdb:{tmdb_id}"))]);
+    if let Some(ref h) = host {
+        req = req.header("Host", h);
+    }
     let mut result = (None, None);
     let mut cacheable = false;
-    if let Ok(r) = client
-        .get(format!("{base}/{kind}/{tmdb_id}"))
-        .query(&[("api_key", tmdb_key.as_str())])
-        .send()
-        .await
-    {
+    if let Ok(r) = req.send().await {
         let code = r.status().as_u16();
         if code == 200 {
-            if let Ok(data) = r.json::<Value>().await {
-                let title = data
-                    .get("title")
-                    .or_else(|| data.get("name"))
-                    .and_then(|v| v.as_str())
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_string);
-                let poster = data
-                    .get("poster_path")
-                    .and_then(|v| v.as_str())
-                    .filter(|s| s.starts_with('/'))
-                    .map(|p| format!("https://image.tmdb.org/t/p/w185{p}"));
-                result = (title, poster);
+            if let Ok(Value::Array(rows)) = r.json::<Value>().await {
+                if let Some(row) = rows
+                    .iter()
+                    .find(|row| as_strict_i64(row.get("tmdbId")) == Some(tmdb_id))
+                {
+                    let title = row
+                        .get("title")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string);
+                    result = (title, poster_from_arr(row));
+                }
                 cacheable = true;
             }
         } else if code == 404 {
@@ -1857,7 +1866,7 @@ async fn enrich_audit_events(active: &ActiveGateway, events: &mut [Value]) {
     if !needed.is_empty() {
         let mut details = HashMap::new();
         for (mt, tid) in needed {
-            let res = fetch_tmdb_details(active, &mt, tid).await;
+            let res = fetch_lookup_details(active, &mt, tid).await;
             details.insert((mt, tid), res);
         }
         for e in events.iter_mut() {
@@ -2545,18 +2554,13 @@ async fn ep_rules_preview(
             return json_err(StatusCode::BAD_REQUEST, "tmdb_id (positive int) required");
         };
         let Some(ref rcfg) = rt.radarr else {
-            return json_err(StatusCode::SERVICE_UNAVAILABLE, "Radarr and TMDB must be configured first");
+            return json_err(StatusCode::SERVICE_UNAVAILABLE, "Radarr must be configured first");
         };
-        if rt.tmdb_key.is_empty() {
-            return json_err(StatusCode::SERVICE_UNAVAILABLE, "Radarr and TMDB must be configured first");
-        }
         let classifier = MetadataClassifier {
             policy_path: rt.policy_path.clone(),
             upstream_url: rcfg.upstream_url.clone(),
             backend_key: rcfg.backend_key.clone(),
-            tmdb_key: rt.tmdb_key.clone(),
             upstream_host: rcfg.upstream_host.clone(),
-            tmdb_base_url: rt.tmdb_base_url.clone(),
             timeout_secs: 8.0,
             rules_store: None,
         };
@@ -2572,9 +2576,15 @@ async fn ep_rules_preview(
         let mut ctx_subset = Map::new();
         for k in [
             "year",
+            "imdb_id",
             "rating",
             "votes",
             "imdb_rating",
+            "imdb_votes",
+            "trakt_rating",
+            "trakt_votes",
+            "metacritic",
+            "rotten_tomatoes",
             "runtime",
             "genre",
             "in_approved_snapshot",
@@ -2629,21 +2639,16 @@ async fn ep_rules_preview(
         else {
             return json_err(StatusCode::NOT_FOUND, "series not found in lookup");
         };
-        let tmdb_details = if !rt.tmdb_key.is_empty() {
-            if let Some(tid) = as_pos_i64(lookup.get("tmdbId")) {
-                fetch_tmdb_tv(tid, &rt.tmdb_key, &rt.tmdb_base_url, 5.0).await
-            } else {
-                None
-            }
-        } else {
-            None
-        };
         let req_pid = as_strict_i64(val.get("requested_profile_id"));
-        let ctx = sonarr_context(&lookup, &[], req_pid, tmdb_details.as_ref());
+        let ctx = sonarr_context(&lookup, &[], req_pid);
         let (hit, trace) = evaluate(&ctx, &rules, "sonarr");
         let mut ctx_subset = Map::new();
         for k in [
             "year",
+            "tvmaze_id",
+            "tvrage_id",
+            "imdb_id",
+            "tmdb_id",
             "rating",
             "votes",
             "imdb_rating",
@@ -2688,10 +2693,6 @@ fn effective_services(rt: &GatewayRuntime) -> Value {
         "tautulli": match &rt.tautulli {
             Some(t) => json!({"url": t.upstream_url, "backend_key": t.backend_key, "caller_key": t.caller_key}),
             None => json!({"url": "", "backend_key": "", "caller_key": ""}),
-        },
-        "tmdb": {
-            "base_url": rt.tmdb_base_url,
-            "api_key": rt.tmdb_key,
         },
     })
 }
@@ -3235,13 +3236,6 @@ async fn ep_settings_test(
                 .send()
                 .await
         }
-        "tmdb" => {
-            client
-                .get(format!("{url}/movie/550"))
-                .query(&[("api_key", key.as_str())])
-                .send()
-                .await
-        }
         _ => return json_err(StatusCode::BAD_REQUEST, "unknown service"),
     };
 
@@ -3268,9 +3262,6 @@ async fn ep_settings_test(
                     if resp.and_then(|x| x.get("result")).and_then(|v| v.as_str()) != Some("success") {
                         status = 502;
                     }
-                }
-                "tmdb" => {
-                    detail = j.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
                 }
                 _ => {}
             }
@@ -3409,7 +3400,7 @@ fn entry_matches(entry: &Value, target: &SeerrTarget) -> bool {
         && entry.get("apiKey").and_then(|v| v.as_str()).unwrap_or("") == target.api_key
 }
 
-fn entry_points_at_relayarr(entry: &Value, target: &SeerrTarget) -> bool {
+fn entry_same_endpoint(entry: &Value, target: &SeerrTarget) -> bool {
     entry
         .get("hostname")
         .and_then(|v| v.as_str())
@@ -3417,6 +3408,10 @@ fn entry_points_at_relayarr(entry: &Value, target: &SeerrTarget) -> bool {
         .trim()
         .eq_ignore_ascii_case(target.hostname.trim())
         && entry.get("port").and_then(|v| v.as_i64()).unwrap_or(0) == target.port as i64
+}
+
+fn entry_points_at_relayarr(entry: &Value, target: &SeerrTarget) -> bool {
+    entry_same_endpoint(entry, target)
         && entry.get("useSsl").and_then(|v| v.as_bool()).unwrap_or(false) == target.use_ssl
 }
 
@@ -3622,7 +3617,7 @@ async fn ep_seerr_auto_configure(
                 {
                     if entry_matches(&existing, &target) {
                         json!({"action": "exists_match", "detail": "already points at Relayarr"})
-                    } else if entry_points_at_relayarr(&existing, &target) {
+                    } else if entry_same_endpoint(&existing, &target) {
                         match client.update_tautulli(&target_body).await {
                             Ok(_) => json!({"action": "repaired", "detail": "was pointing at Relayarr with the wrong URL base/key; corrected in Seerr"}),
                             Err(e) => json!({"action": "error", "detail": e.message.chars().take(200).collect::<String>()}),
@@ -3663,6 +3658,29 @@ async fn ep_seerr_auto_configure(
                                 Ok(_) => json!({"action": "promoted_default", "detail": "was pointing at Relayarr; set as default in Seerr"}),
                                 Err(e) => json!({"action": "error", "detail": e.message.chars().take(200).collect::<String>()}),
                             }
+                        }
+                    } else if let Some(m) = entries.iter().find(|e| entry_same_endpoint(e, &target)) {
+                        let mut repaired = m.clone();
+                        if let Some(obj) = repaired.as_object_mut() {
+                            obj.insert("hostname".into(), json!(target.hostname));
+                            obj.insert("port".into(), json!(target.port));
+                            obj.insert("useSsl".into(), json!(target.use_ssl));
+                            obj.insert("urlBase".into(), json!(target.url_base));
+                            if obj.contains_key("baseUrl") {
+                                obj.insert("baseUrl".into(), json!(target.url_base));
+                            }
+                            obj.insert("apiKey".into(), json!(target.api_key));
+                            obj.insert("isDefault".into(), Value::Bool(true));
+                        }
+                        let eid = as_strict_i64(m.get("id")).unwrap_or(0);
+                        let upd = if *svc == "radarr" {
+                            client.update_radarr(eid, &repaired).await
+                        } else {
+                            client.update_sonarr(eid, &repaired).await
+                        };
+                        match upd {
+                            Ok(_) => json!({"action": "repaired", "detail": "was pointing at Relayarr with the wrong URL base/key; corrected in Seerr"}),
+                            Err(e) => json!({"action": "error", "detail": e.message.chars().take(200).collect::<String>()}),
                         }
                     } else if !entries.is_empty() {
                         json!({"action": "exists_different", "detail": "existing server(s) point elsewhere; left untouched — fix or remove it in Seerr, then Auto-configure"})
@@ -3741,45 +3759,7 @@ async fn ep_seerr_auto_configure(
 
 async fn do_search(rt: &GatewayRuntime, kind: &str, q: &str) -> Result<Vec<Value>, String> {
     match kind {
-        "person" | "company" => {
-            let client = build_http_client(10.0);
-            let base = rt.tmdb_base_url.trim_end_matches('/');
-            let r = client
-                .get(format!("{base}/search/{kind}"))
-                .query(&[
-                    ("api_key", rt.tmdb_key.as_str()),
-                    ("query", q),
-                    ("page", "1"),
-                ])
-                .send()
-                .await
-                .map_err(|_| "HTTPError".to_string())?;
-            if !r.status().is_success() {
-                return Err("HTTPStatusError".to_string());
-            }
-            let data: Value = r.json().await.map_err(|_| "ValueError".to_string())?;
-            let rows = data
-                .get("results")
-                .and_then(|v| v.as_array())
-                .cloned()
-                .unwrap_or_default();
-            Ok(rows
-                .into_iter()
-                .take(8)
-                .filter_map(|x| {
-                    let id = as_strict_i64(x.get("id"))?;
-                    let name = x.get("name")?.as_str()?;
-                    let detail = if kind == "person" {
-                        x.get("known_for_department")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                    } else {
-                        ""
-                    };
-                    Some(json!({ "id": id, "name": name, "detail": detail }))
-                })
-                .collect())
-        }
+        "person" | "company" => Ok(vec![]),
         "series" => {
             let Some(ref s) = rt.sonarr else {
                 return Ok(vec![]);
@@ -4033,9 +4013,117 @@ fn data_routes(router: Router<Arc<GatewayState>>) -> Router<Arc<GatewayState>> {
         .route("/tautulli/{*path}", any(handle_tautulli))
 }
 
+fn presented_mcp_token(headers: &HeaderMap) -> String {
+    if let Some(auth) = headers
+        .get(http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+    {
+        if auth.len() > 7 && auth[..7].eq_ignore_ascii_case("bearer ") {
+            return auth[7..].trim().to_string();
+        }
+    }
+    headers
+        .get("x-relayarr-admin-key")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .trim()
+        .to_string()
+}
+
+fn admin_loopback(rt: &GatewayRuntime) -> String {
+    let port = if rt.listeners_split {
+        rt.env
+            .get("RELAY_ADMIN_PORT")
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("8790")
+    } else {
+        rt.env
+            .get("RELAY_PORT")
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("8787")
+    };
+    let host = if rt.listeners_split {
+        rt.env
+            .get("RELAY_ADMIN_BIND")
+            .or_else(|| rt.env.get("RELAY_BIND"))
+    } else {
+        rt.env.get("RELAY_BIND")
+    }
+    .map(|s| s.trim())
+    .filter(|s| !s.is_empty())
+    .unwrap_or("127.0.0.1");
+    let host = if host == "0.0.0.0" || host == "::" {
+        "127.0.0.1"
+    } else {
+        host
+    };
+    format!("http://{host}:{port}")
+}
+
+fn mcp_unauthorized() -> Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        [(http::header::WWW_AUTHENTICATE, "Bearer")],
+        Json(json!({ "error": "unauthorized" })),
+    )
+        .into_response()
+}
+
+async fn ep_mcp(
+    State(state): State<Arc<GatewayState>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let active = state.current();
+    let enabled = active
+        .runtime
+        .settings_store
+        .snapshot()
+        .get("mcp")
+        .and_then(|m| m.get("enabled"))
+        .and_then(|v| v.as_bool())
+        == Some(true);
+    if !enabled {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let token = presented_mcp_token(&headers);
+    if token.is_empty() {
+        return mcp_unauthorized();
+    }
+    let Some(ref admin_lock) = active.runtime.admin else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let allowed = {
+        let cfg = admin_lock.read().await;
+        resolve_principal(&headers, &cfg).await.is_some()
+    };
+    if !allowed {
+        return mcp_unauthorized();
+    }
+    let client = McpClient::new(admin_loopback(&active.runtime), token.clone());
+    let Ok(req) = serde_json::from_slice::<Value>(&body) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "jsonrpc": "2.0",
+                "id": Value::Null,
+                "error": { "code": -32700, "message": "Parse error" }
+            })),
+        )
+            .into_response();
+    };
+    match handle_rpc(&client, &req, Some(&token)).await {
+        Some(resp) => Json(resp).into_response(),
+        None => StatusCode::ACCEPTED.into_response(),
+    }
+}
+
 fn admin_routes(router: Router<Arc<GatewayState>>) -> Router<Arc<GatewayState>> {
     router
         .route("/", get(handle_root).head(handle_root))
+        .route("/mcp", post(ep_mcp))
         // Admin Auth
         .route("/admin/api/auth/session", get(ep_session))
         .route("/admin/api/auth/setup", post(ep_auth_setup))

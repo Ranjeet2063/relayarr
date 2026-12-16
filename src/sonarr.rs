@@ -19,7 +19,6 @@ use tokio::sync::Mutex;
 use crate::actions::is_allowed_in;
 use crate::audit::{AuditLog, AuditMeta};
 use crate::journal::Journal;
-use crate::metadata::fetch_tmdb_tv;
 use crate::notify::Notifier;
 use crate::rules::{evaluate, sonarr_context, RulesStore};
 use crate::settings_store::SettingsStore;
@@ -37,8 +36,6 @@ pub struct SonarrConfig {
     pub state_path: PathBuf,
     pub allowed_root_folders: Vec<String>,
     pub request_timeout: f64,
-    pub tmdb_key: String,
-    pub tmdb_base_url: String,
 }
 
 #[derive(Debug)]
@@ -617,30 +614,7 @@ impl SonarrAdapter {
         if let Some(ref rstore) = self.rules_store {
             let rules = rstore.get("sonarr").map_err(|_| SonarrErr::Rejected(503))?;
             if !rules.is_empty() {
-                // Lazy TMDB TV fetch only if an enabled Sonarr rule uses `rating` or `votes`
-                let needs_tmdb = rules.iter().any(|r| {
-                    r.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true)
-                        && r.get("conditions")
-                            .and_then(|v| v.as_array())
-                            .is_some_and(|cs| {
-                                cs.iter().any(|c| {
-                                    matches!(
-                                        c.get("field").and_then(|v| v.as_str()),
-                                        Some("rating" | "votes")
-                                    )
-                                })
-                            })
-                });
-                let tmdb_details = if needs_tmdb && !self.cfg.tmdb_key.is_empty() {
-                    if let Some(tid) = as_pos_i64(trusted.get("tmdbId")) {
-                        fetch_tmdb_tv(tid, &self.cfg.tmdb_key, &self.cfg.tmdb_base_url, 5.0).await
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                };
-                let ctx = sonarr_context(trusted, &monitored_seasons, Some(req_pid), tmdb_details.as_ref());
+                let ctx = sonarr_context(trusted, &monitored_seasons, Some(req_pid));
                 let (hit, _trace) = evaluate(&ctx, &rules, "sonarr");
                 if let Some(rule) = hit {
                     hit_rule_id = rule.get("id").and_then(|v| v.as_str()).map(str::to_string);

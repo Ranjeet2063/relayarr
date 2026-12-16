@@ -34,11 +34,14 @@ fn schema_field(service: &str, field: &str) -> Option<(FieldKind, &'static [&'st
     match service {
         "radarr" => match field {
             "tmdb_id" | "collection_id" => Some((FieldKind::Int, ID_OPS)),
+            "imdb_id" => Some((FieldKind::Str, ID_OPS)),
             "title" => Some((FieldKind::Str, STR_OPS)),
-            "year" | "votes" | "imdb_votes" | "runtime" | "release_age_days" => {
+            "year" | "votes" | "imdb_votes" | "trakt_votes" | "runtime" | "release_age_days" => {
                 Some((FieldKind::Int, NUM_OPS))
             }
-            "rating" | "imdb_rating" | "popularity" => Some((FieldKind::Float, NUM_OPS)),
+            "rating" | "imdb_rating" | "trakt_rating" | "metacritic" | "rotten_tomatoes" | "popularity" => {
+                Some((FieldKind::Float, NUM_OPS))
+            }
             "original_language" => Some((FieldKind::Str, ID_OPS)),
             "genre" | "studio" | "director" | "cast" => Some((FieldKind::ListStr, LIST_OPS)),
             "studio_id" => Some((FieldKind::ListInt, LIST_OPS)),
@@ -48,7 +51,10 @@ fn schema_field(service: &str, field: &str) -> Option<(FieldKind, &'static [&'st
             _ => None,
         },
         "sonarr" => match field {
-            "tvdb_id" | "tmdb_id" | "requested_profile_id" => Some((FieldKind::Int, ID_OPS)),
+            "tvdb_id" | "tvmaze_id" | "tvrage_id" | "tmdb_id" | "requested_profile_id" => {
+                Some((FieldKind::Int, ID_OPS))
+            }
+            "imdb_id" => Some((FieldKind::Str, ID_OPS)),
             "title" | "network" => Some((FieldKind::Str, STR_OPS)),
             "year" | "votes" | "imdb_votes" | "seasons_count" | "monitored_seasons_count" => {
                 Some((FieldKind::Int, NUM_OPS))
@@ -494,10 +500,12 @@ pub fn radarr_context(metadata: &Value, policy: &PolicySnapshot) -> Value {
 
     let now_date = Utc::now().date_naive();
     let release = metadata.get("release_date").and_then(|v| v.as_str()).unwrap_or("");
-    let mut year: Option<i64> = None;
+    let mut year = as_strict_i64(metadata.get("year"));
     let mut release_age_days: Option<i64> = None;
     if release.len() >= 4 && release[..4].chars().all(|c| c.is_ascii_digit()) {
-        year = release[..4].parse::<i64>().ok();
+        if year.is_none() {
+            year = release[..4].parse::<i64>().ok();
+        }
         if release.len() >= 10 {
             if let Ok(rel_date) = NaiveDate::parse_from_str(&release[..10], "%Y-%m-%d") {
                 release_age_days = Some((now_date - rel_date).num_days());
@@ -530,12 +538,17 @@ pub fn radarr_context(metadata: &Value, policy: &PolicySnapshot) -> Value {
 
     json!({
         "tmdb_id": metadata.get("id").cloned().unwrap_or(Value::Null),
+        "imdb_id": metadata.get("imdb_id").cloned().unwrap_or(Value::Null),
         "title": metadata.get("title").cloned().unwrap_or(Value::Null),
         "year": year,
         "rating": metadata.get("vote_average").cloned().unwrap_or(Value::Null),
         "votes": metadata.get("vote_count").cloned().unwrap_or(Value::Null),
         "imdb_rating": metadata.get("imdb_rating").cloned().unwrap_or(Value::Null),
         "imdb_votes": metadata.get("imdb_votes").cloned().unwrap_or(Value::Null),
+        "trakt_rating": metadata.get("trakt_rating").cloned().unwrap_or(Value::Null),
+        "trakt_votes": metadata.get("trakt_votes").cloned().unwrap_or(Value::Null),
+        "metacritic": metadata.get("metacritic").cloned().unwrap_or(Value::Null),
+        "rotten_tomatoes": metadata.get("rotten_tomatoes").cloned().unwrap_or(Value::Null),
         "runtime": metadata.get("runtime").cloned().unwrap_or(Value::Null),
         "popularity": metadata.get("popularity").cloned().unwrap_or(Value::Null),
         "original_language": metadata.get("original_language").cloned().unwrap_or(Value::Null),
@@ -552,11 +565,20 @@ pub fn radarr_context(metadata: &Value, policy: &PolicySnapshot) -> Value {
     })
 }
 
+fn rating_child(ratings: Option<&Map<String, Value>>, key: &str) -> (Option<f64>, Option<i64>) {
+    let Some(obj) = ratings.and_then(|r| r.get(key)).and_then(|v| v.as_object()) else {
+        return (None, None);
+    };
+    (
+        as_finite_f64(obj.get("value")).filter(|&v| v > 0.0),
+        as_strict_i64(obj.get("votes")).filter(|&v| v > 0),
+    )
+}
+
 pub fn sonarr_context(
     lookup: &Value,
     monitored_seasons: &[i64],
     requested_profile_id: Option<i64>,
-    tmdb_details: Option<&Value>,
 ) -> Value {
     let mut year = as_strict_i64(lookup.get("year"));
     if year.is_none() {
@@ -576,19 +598,25 @@ pub fn sonarr_context(
         _ => String::new(),
     };
     let ratings = lookup.get("ratings").and_then(|v| v.as_object());
-    let imdb_rating = ratings
+    let (nested_imdb, nested_imdb_votes) = rating_child(ratings, "imdb");
+    let (tmdb_rating, tmdb_votes) = rating_child(ratings, "tmdb");
+    let flat_rating = ratings
         .and_then(|r| as_finite_f64(r.get("value")))
         .filter(|&v| v > 0.0);
-    let imdb_votes = ratings
+    let flat_votes = ratings
         .and_then(|r| as_strict_i64(r.get("votes")))
         .filter(|&v| v > 0);
-
-    let tmdb_rating = tmdb_details
-        .and_then(|t| as_finite_f64(t.get("vote_average")))
-        .filter(|&v| v > 0.0);
-    let tmdb_votes = tmdb_details
-        .and_then(|t| as_strict_i64(t.get("vote_count")))
-        .filter(|&v| v > 0);
+    // Sonarr sends one rating, plus TVDB, TVmaze, IMDb, and TMDB ids.
+    // The single rating is what series rules compare. Nested imdb/tmdb
+    // objects are used when a lookup actually includes both.
+    let imdb_rating = nested_imdb.or(flat_rating);
+    let imdb_votes = nested_imdb_votes.or(flat_votes);
+    let tvmaze_id = as_strict_i64(lookup.get("tvMazeId")).filter(|&n| n > 0);
+    let tvrage_id = as_strict_i64(lookup.get("tvRageId")).filter(|&n| n > 0);
+    let imdb_id = lookup
+        .get("imdbId")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty());
 
     let seasons_count = lookup
         .get("seasons")
@@ -599,6 +627,9 @@ pub fn sonarr_context(
 
     json!({
         "tvdb_id": lookup.get("tvdbId").cloned().unwrap_or(Value::Null),
+        "tvmaze_id": tvmaze_id,
+        "tvrage_id": tvrage_id,
+        "imdb_id": imdb_id,
         "tmdb_id": lookup.get("tmdbId").cloned().unwrap_or(Value::Null),
         "title": lookup.get("title").cloned().unwrap_or(Value::Null),
         "year": year,

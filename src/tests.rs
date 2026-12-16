@@ -23,6 +23,7 @@ use crate::auth::{
     derive_session_secret, hash_password, make_session_token, verify_password, verify_session_token,
 };
 use crate::journal::{Journal, JournalError};
+use crate::metadata::movie_lookup_to_metadata;
 use crate::mcp::{admin_key_from_sources, handle_rpc, tools_list, McpClient};
 use crate::policy::load_policy;
 use crate::rules::{evaluate, radarr_context, sonarr_context, validate_rule, RulesStore};
@@ -261,6 +262,9 @@ fn test_rules_engine_and_contexts() {
     let s_ctx = sonarr_context(
         &json!({
             "tvdbId": 81189,
+            "tvMazeId": 169,
+            "tvRageId": 18164,
+            "imdbId": "tt0903747",
             "tmdbId": 1396,
             "title": "Breaking Bad",
             "year": 2008,
@@ -271,15 +275,102 @@ fn test_rules_engine_and_contexts() {
         }),
         &[1],
         Some(4),
-        Some(&json!({ "vote_average": 8.9, "vote_count": 14000 })),
     );
+    assert_eq!(s_ctx["tvdb_id"], json!(81189));
+    assert_eq!(s_ctx["tvmaze_id"], json!(169));
+    assert_eq!(s_ctx["tvrage_id"], json!(18164));
+    assert_eq!(s_ctx["imdb_id"], json!("tt0903747"));
+    assert_eq!(s_ctx["tmdb_id"], json!(1396));
     assert_eq!(s_ctx["imdb_rating"], json!(9.5));
-    assert_eq!(s_ctx["rating"], json!(8.9));
+    assert_eq!(s_ctx["imdb_votes"], json!(2000000));
+    assert!(s_ctx["rating"].is_null());
     assert_eq!(s_ctx["monitored_seasons_count"], json!(1));
+
+    let split = sonarr_context(
+        &json!({
+            "tvdbId": 81189,
+            "tvRageId": 0,
+            "title": "Breaking Bad",
+            "year": 2008,
+            "ratings": {
+                "imdb": { "value": 9.5, "votes": 2000000 },
+                "tmdb": { "value": 8.9, "votes": 14000 }
+            }
+        }),
+        &[],
+        None,
+    );
+    assert_eq!(split["imdb_rating"], json!(9.5));
+    assert_eq!(split["rating"], json!(8.9));
+    assert_eq!(split["votes"], json!(14000));
+    assert!(split["tvrage_id"].is_null());
 
     let dir = TempDir::new().unwrap();
     let rs = RulesStore::open(dir.path().join("rules.json"));
     assert!(rs.all().unwrap().is_empty());
+}
+
+#[test]
+fn test_radarr_lookup_supplies_imdb_and_tmdb_scores() {
+    let policy = load_policy(repo_policy_path()).unwrap();
+    let meta = movie_lookup_to_metadata(&json!({
+        "tmdbId": 550,
+        "imdbId": "tt0137523",
+        "title": "Fight Club",
+        "year": 1999,
+        "runtime": 139,
+        "inCinemas": "1999-10-15T00:00:00Z",
+        "genres": ["Drama", "Thriller"],
+        "studio": "Fox 2000 Pictures",
+        "popularity": 42.5,
+        "originalLanguage": { "id": 1, "name": "English" },
+        "collection": { "title": "Fight Club Collection", "tmdbId": 424 },
+        "ratings": {
+            "imdb": { "value": 8.8, "votes": 2691383 },
+            "tmdb": { "value": 8.4, "votes": 33599 },
+            "trakt": { "value": 8.68772, "votes": 45684 },
+            "metacritic": { "value": 67, "votes": 0 },
+            "rottenTomatoes": { "value": 81, "votes": 0 }
+        },
+        "credits": [
+            { "personName": "David Fincher", "job": "Director", "type": "crew" },
+            { "personName": "Brad Pitt", "character": "Tyler Durden", "type": "cast" }
+        ]
+    }));
+    let ctx = radarr_context(&meta, &policy);
+    assert_eq!(ctx["tmdb_id"], json!(550));
+    assert_eq!(ctx["imdb_id"], json!("tt0137523"));
+    assert_eq!(ctx["title"], json!("Fight Club"));
+    assert_eq!(ctx["year"], json!(1999));
+    assert_eq!(ctx["imdb_rating"], json!(8.8));
+    assert_eq!(ctx["imdb_votes"], json!(2691383));
+    assert_eq!(ctx["rating"], json!(8.4));
+    assert_eq!(ctx["votes"], json!(33599));
+    assert_eq!(ctx["trakt_rating"], json!(8.68772));
+    assert_eq!(ctx["trakt_votes"], json!(45684));
+    assert_eq!(ctx["metacritic"], json!(67));
+    assert_eq!(ctx["rotten_tomatoes"], json!(81));
+    assert_eq!(ctx["runtime"], json!(139));
+    assert_eq!(ctx["popularity"], json!(42.5));
+    assert_eq!(ctx["original_language"], json!("English"));
+    assert_eq!(ctx["genre"], json!(["Drama", "Thriller"]));
+    assert_eq!(ctx["studio"], json!(["Fox 2000 Pictures"]));
+    assert_eq!(ctx["collection_id"], json!(424));
+    assert_eq!(ctx["director"], json!(["David Fincher"]));
+    assert_eq!(ctx["cast"], json!(["Brad Pitt"]));
+    assert_eq!(ctx["release_age_days"].as_i64().unwrap() > 180, true);
+
+    let missing = movie_lookup_to_metadata(&json!({
+        "tmdbId": 1,
+        "ratings": {
+            "tmdb": { "value": 0, "votes": 0 },
+            "rottenTomatoes": { "value": 0, "votes": 0 }
+        }
+    }));
+    let empty = radarr_context(&missing, &policy);
+    assert!(empty["rating"].is_null());
+    assert!(empty["votes"].is_null());
+    assert!(empty["rotten_tomatoes"].is_null());
 }
 
 #[test]
@@ -523,7 +614,6 @@ async fn test_end_to_end_gateway_admin_adapters_and_mcp() {
     let s_backend = "s".repeat(36);
     let t_caller = "T".repeat(36);
     let t_backend = "t".repeat(36);
-    let tmdb_key = "M".repeat(36);
 
     let mut env = HashMap::new();
     env.insert("RELAYARR_STATE_DIR".into(), dir.path().to_string_lossy().to_string());
@@ -536,7 +626,6 @@ async fn test_end_to_end_gateway_admin_adapters_and_mcp() {
     env.insert("SONARR_KEY_FILE".into(), write_secret(&dir, "s-backend", &s_backend));
     env.insert("TAUTULLI_CALLER_KEY_FILE".into(), write_secret(&dir, "t-caller", &t_caller));
     env.insert("TAUTULLI_KEY_FILE".into(), write_secret(&dir, "t-backend", &t_backend));
-    env.insert("TMDB_KEY_FILE".into(), write_secret(&dir, "tmdb", &tmdb_key));
     env.insert("RELAYARR_ADMIN_KEY_FILE".into(), write_secret(&dir, "admin", &admin_key));
     env.insert("RADARR_ROOT_FOLDERS".into(), r#"["/movies"]"#.into());
     env.insert("SONARR_ROOT_FOLDERS".into(), r#"["/tv"]"#.into());
@@ -1469,4 +1558,93 @@ async fn test_radarr_save_without_roots_stays_visible() {
     let body = read_json(resp).await;
     assert_eq!(body["results"]["sonarr"]["action"], json!("not_configured"));
     assert_eq!(body["results"]["tautulli"]["action"], json!("not_configured"));
+}
+
+#[tokio::test]
+async fn test_mcp_uses_admin_port_and_stays_off_the_data_plane() {
+    let dir = TempDir::new().unwrap();
+    let (env, admin_key) = admin_only_env(&dir, Some("8790"));
+    let state = Arc::new(GatewayState::new(env).expect("admin gateway"));
+    let admin = build_admin_router(Arc::clone(&state));
+    let data = build_data_router(state);
+
+    let off = admin
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(off.status(), StatusCode::NOT_FOUND);
+
+    let saved = admin
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri("/admin/api/settings")
+                .header("X-Relayarr-Admin-Key", &admin_key)
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"mcp":{"enabled":true}}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(saved.status(), StatusCode::OK, "{}", read_json(saved).await);
+
+    let denied = admin
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+
+    let init = admin
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("authorization", format!("Bearer {admin_key}"))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(init.status(), StatusCode::OK);
+    let body = read_json(init).await;
+    assert_eq!(body["result"]["serverInfo"]["name"], json!("relayarr"));
+
+    let leaked = data
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("authorization", format!("Bearer {admin_key}"))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(leaked.status(), StatusCode::NOT_FOUND);
 }

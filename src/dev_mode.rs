@@ -859,16 +859,10 @@ pub async fn run_dev(args: &[String]) -> Result<(), String> {
     let radarr_caller = dev_placeholder("radarr-caller");
     let sonarr_caller = dev_placeholder("sonarr-caller");
     let tautulli_caller = dev_placeholder("tautulli-caller");
-    let tmdb_cred = env_in
-        .get("DEV_TMDB_KEY")
-        .filter(|s| !s.trim().is_empty())
-        .cloned()
-        .unwrap_or_else(|| dev_placeholder("tmdb"));
 
     write_secret_if_missing(&secrets_dir.join("radarr-backend"), &radarr_backend)?;
     write_secret_if_missing(&secrets_dir.join("sonarr-backend"), &sonarr_backend)?;
     write_secret_if_missing(&secrets_dir.join("tautulli-backend"), &tautulli_backend)?;
-    write_secret_always(&secrets_dir.join("tmdb"), &tmdb_cred)?;
     write_secret_if_missing(&secrets_dir.join("radarr-caller"), &radarr_caller)?;
     write_secret_if_missing(&secrets_dir.join("sonarr-caller"), &sonarr_caller)?;
     write_secret_if_missing(&secrets_dir.join("tautulli-caller"), &tautulli_caller)?;
@@ -1051,10 +1045,6 @@ pub async fn run_dev(args: &[String]) -> Result<(), String> {
     gw_env.insert(
         "TAUTULLI_KEY_FILE".into(),
         secrets_dir.join("tautulli-backend").to_string_lossy().into(),
-    );
-    gw_env.insert(
-        "TMDB_KEY_FILE".into(),
-        secrets_dir.join("tmdb").to_string_lossy().into(),
     );
     gw_env.insert(
         "RADARR_POLICY_FILE".into(),

@@ -4,7 +4,7 @@
 
 Relayarr is designed as a narrow, fail-closed API firewall and quality-upgrade gateway between **Seerr** and **Radarr / Sonarr / Tautulli**:
 
-- **Credential isolation**: Caller keys presented by Seerr are validated at startup to be distinct from all upstream Radarr, Sonarr, Tautulli, and TMDB keys. Real upstream credentials never leave Relayarr, and connection tests (`POST /admin/api/settings/test`) never forward stored keys to unsaved URLs.
+- **Credential isolation**: Caller keys presented by Seerr are validated at startup to be distinct from all upstream Radarr, Sonarr, and Tautulli keys. Real upstream credentials never leave Relayarr, and connection tests (`POST /admin/api/settings/test`) never forward stored keys to unsaved URLs.
 - **Strict Seerr-only API firewall**: Only documented endpoints used by Seerr are permitted. Any endpoint or command outside Seerr's documented surface is unconditionally rejected (`403`/`405`) with no override. Destructive actions (`DELETE /movie/{id}`, `DELETE /series/{id}`) and optional tag writes default **off**.
 - **Root-folder allowlist**: Add and update requests are validated against explicit canonical root folders.
 - **Fail-closed writes & journaling**: Mutations are journaled in SQLite so uncertain outcomes are never blindly replayed.

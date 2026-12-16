@@ -1,6 +1,6 @@
 //! Application version and build revision metadata.
 
-pub const VERSION: &str = "0.2.6";
+pub const VERSION: &str = "0.2.7";
 
 pub fn get_revision() -> String {
     let rev = std::env::var("RELAYARR_REVISION").unwrap_or_default();

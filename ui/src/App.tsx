@@ -56,7 +56,7 @@ interface RouteState {
   rulesService?: "radarr" | "sonarr";
   previewId?: number;
 }
-const SERVICE_IDS = ["radarr", "sonarr", "tautulli", "seerr", "tmdb"];
+const SERVICE_IDS = ["radarr", "sonarr", "tautulli", "seerr"];
 const SETTINGS_SECTIONS = ["status", "services", "notifications", "logs", "admin"];
 
 /** URL is the source of truth for where you are: /admin/ui/(activity|rules[/radarr|sonarr]|

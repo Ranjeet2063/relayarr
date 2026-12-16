@@ -14,9 +14,9 @@ shows this instance's MCP URL, the Bearer-admin-key auth requirement, and
 copyable config snippets for OpenCode, generic HTTP clients, and local
 stdio. The admin key itself is never displayed there.
 
-The gateway does **not** serve `/mcp`. [`compose.yaml`](../compose.yaml) starts the `relayarr mcp` sidecar on port **8788** and publishes it at `127.0.0.1:8788`. The sidecar calls the admin listener at `http://relayarr:8790`. A reverse proxy can route `/mcp` to that sidecar, or to `http://mcp:8788` on the Docker network.
+The gateway serves `POST /mcp` on the **admin UI port** (`8790` in [`compose.yaml`](../compose.yaml)). It is off until **Settings → Admin → API** enables it. The Seerr data port does not serve `/mcp`. A reverse proxy should send `/mcp` to the same backend as `/admin` (`http://relayarr:8790`).
 
-The URL shown in the dialog is derived from the **application URL** configured under **Settings → Admin → Network** (persisted server-side in `settings.json`): when that URL uses `:8787` (or is blank), the UI points HTTP clients at `:8788/mcp`; otherwise it appends `/mcp` for reverse-proxied deployments. Alternatively, use local stdio (`relayarr mcp` with `RELAYARR_ADMIN_BASE_URL` pointing at the admin listener, `http://127.0.0.1:8790` for the Compose file). That talks directly to the gateway Admin API without the HTTP sidecar.
+The URL shown in the dialog is the application URL plus `/mcp`. Clients authenticate with a Relayarr API key. Local stdio (`relayarr mcp` with `RELAYARR_ADMIN_BASE_URL` and `RELAYARR_ADMIN_KEY`) still works as a separate process.
 
 ### The copy-paste prompt
 
@@ -28,7 +28,7 @@ knows its own config format:
 Connect to my Relayarr gateway MCP server and use it as your admin
 interface for Relayarr.
 
-Server URL: <mcp-sidecar-or-proxy-url>/mcp
+Server URL: <admin-origin>/mcp
 Authentication: send header `Authorization: Bearer <ADMIN_KEY>` on every
 request. This is a static bearer token (a Relayarr API key), not an
 OAuth flow — in OpenCode set `"oauth": false` and that header with the
@@ -42,7 +42,7 @@ then verify it works by calling relayarr_status and relayarr_setup_check
 and telling me the result and how many tools you can see.
 
 You have full control: inspect status, setup, audit log, settings,
-profiles and search TMDB/library; change settings (applied live
+profiles and search the Radarr and Sonarr libraries; change settings (applied live
 automatically), create/update/replace/delete rules and preview them,
 change the admin password, and send test notifications. Ask me before
 destructive changes (password change, rule deletes, runtime reloads).
@@ -94,10 +94,9 @@ Run it next to your MCP client using the compiled `relayarr` binary or the publi
 
 ### Streamable HTTP (remote clients)
 
-The compose stack ships an `mcp` service (`MCP_TRANSPORT=streamable-http`,
-stateless, JSON responses) on port 8788 of the Docker network. Point your
-reverse proxy at it (e.g. Traefik `PathPrefix(/mcp)` → `http://mcp:8788`)
-and authenticate with the admin key as a Bearer token:
+Turn MCP on under **Settings → Admin → API**. It answers on the admin port
+(Traefik `PathPrefix(/mcp)` → the same target as `/admin`, for example
+`http://relayarr:8790`). Authenticate with an API key as a Bearer token:
 
 ```bash
 curl -X POST https://your-host.example.com/mcp \
@@ -139,8 +138,7 @@ Read-only: `relayarr_status`, `relayarr_setup_check`, `relayarr_audit`,
 `relayarr_api_key_list`, `relayarr_api_key_current`
 (kind/method/caller/text filters),
 `relayarr_settings_get`, `relayarr_settings_test`, `relayarr_rules_list`,
-`relayarr_preview`, `relayarr_profiles`, `relayarr_search_*` (TMDB
-person/company, Sonarr series, Radarr movie).
+`relayarr_preview`, `relayarr_profiles`, `relayarr_search_*` (Sonarr series, Radarr movie; person and company names are typed, and those searches return no results).
 
 Changes: `relayarr_settings_save` (validated patch; hot-reloads live
 automatically), `relayarr_rule_create`, `relayarr_rule_update`,

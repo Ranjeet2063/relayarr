@@ -41,10 +41,8 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 }
 
 export function McpDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  // The configured value is the application URL (Settings → Admin → Network,
-  // persisted server-side in settings.json). The HTTP MCP sidecar runs
-  // separately on port 8788 (not on the :8787 gateway), unless a reverse
-  // proxy routes /mcp to it.
+  // The configured value is the application URL. MCP is /mcp on that same
+  // origin, which is the admin UI port, after Settings → Admin → API enables it.
   const [configuredUrl, setConfiguredUrl] = useState("");
   const [promptCopied, setPromptCopied] = useState(false);
   const [keyName, setKeyName] = useState("MCP prompt");
@@ -59,24 +57,16 @@ export function McpDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
     return () => { live = false; };
   }, [open ]);
   const baseUrl = configuredUrl.trim().replace(/\/+$/, "").replace(/\/mcp$/, "") || window.location.origin;
-  const normalizedUrl = (() => {
-    try {
-      const u = new URL(baseUrl);
-      if (u.port === "8787") u.port = "8788";
-      return `${u.origin}/mcp`;
-    } catch {
-      return `${baseUrl}/mcp`;
-    }
-  })();
+  const normalizedUrl = `${baseUrl}/mcp`;
 
   const prompt = `Connect to my Relayarr gateway MCP server and use it as your admin interface for Relayarr.
 
-Server URL (requires the optional HTTP MCP sidecar on :8788 or a reverse-proxied /mcp route): ${normalizedUrl}
-Authentication: send header \`Authorization: Bearer <ADMIN_KEY>\` on every request. This is a static bearer token (a Relayarr API key), not an OAuth flow — in OpenCode set \`"oauth": false\` and that header with the key from my RELAYARR_ADMIN_KEY environment variable; in generic mcpServers configs use the same header; for local stdio (works directly against the gateway without the HTTP sidecar) run \`relayarr mcp\` with RELAYARR_ADMIN_BASE_URL=${baseUrl} and RELAYARR_ADMIN_KEY set.
+Server URL (same host and port as the admin UI, path /mcp; turn it on under Settings → Admin → API): ${normalizedUrl}
+Authentication: send header \`Authorization: Bearer <ADMIN_KEY>\` on every request. This is a static bearer token (a Relayarr API key), not an OAuth flow — in OpenCode set \`"oauth": false\` and that header; in generic mcpServers configs use the same header. For local stdio run \`relayarr mcp\` with RELAYARR_ADMIN_BASE_URL=${baseUrl} and RELAYARR_ADMIN_KEY set.
 
 Add it to your MCP configuration in whatever format your client uses, then verify it works by calling relayarr_status and relayarr_setup_check and telling me the result and how many tools you can see. Once verified, roll this key by calling relayarr_api_key_rotate_current and give me the new key so I can update my config/env for future sessions (the old key stops working immediately) — never echo keys back to me beyond that single handoff.
 
-You have full control: inspect status, setup, audit log, settings, profiles and search TMDB/library; change settings (applied live automatically), create/update/replace/delete rules and preview them, change the admin password, and send test notifications. Ask me before destructive changes (password change, rule deletes, gateway restarts).`.replaceAll("<ADMIN_KEY>", generatedKey || "<ADMIN_KEY>");
+You have full control: inspect status, setup, audit log, settings, profiles and search the Radarr and Sonarr libraries; change settings (applied live automatically), create/update/replace/delete rules and preview them, change the admin password, and send test notifications. Ask me before destructive changes (password change, rule deletes, gateway restarts).`.replaceAll("<ADMIN_KEY>", generatedKey || "<ADMIN_KEY>");
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) { setGeneratedKey(""); setGeneratedFp(""); } onOpenChange(v); }}>

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **One Compose file:** [`compose.yaml`](compose.yaml) starts the gateway (Seerr on `8787`, admin UI on `8790`) and the MCP sidecar on `8788`. The gateway calls Radarr, Sonarr, and Tautulli directly. Host loopback, LAN publish, and a Docker-network reverse proxy are documented on that file. The separate quickstart, hardened, and operator Compose examples are removed.
+- **No health URL:** `8787` serves only `/radarr`, `/sonarr`, and `/tautulli`. `8790` serves the admin UI and API. `relayarr --healthcheck` checks that the data port accepts a connection.
 
 ## v0.2.3
 

@@ -321,10 +321,6 @@ async fn handle_root(State(state): State<Arc<GatewayState>>) -> Response {
     }
 }
 
-async fn handle_healthz() -> Json<Value> {
-    Json(json!({ "status": "ready" }))
-}
-
 async fn handle_radarr(
     State(state): State<Arc<GatewayState>>,
     method: Method,
@@ -3984,7 +3980,6 @@ fn finish_router(router: Router<Arc<GatewayState>>, state: Arc<GatewayState>) ->
 
 fn data_routes(router: Router<Arc<GatewayState>>) -> Router<Arc<GatewayState>> {
     router
-        .route("/healthz", get(handle_healthz))
         .route("/radarr", any(handle_radarr))
         .route("/radarr/{*path}", any(handle_radarr))
         .route("/sonarr", any(handle_sonarr))
@@ -4056,15 +4051,12 @@ pub fn build_router(state: Arc<GatewayState>) -> Router {
     finish_router(admin_routes(data_routes(Router::new())), state)
 }
 
-/// Seerr mounts and liveness only. `/`, `/admin`, and `/admin/api` fall through to 404.
+/// Seerr mounts only. `/`, `/admin`, and `/admin/api` fall through to 404.
 pub fn build_data_router(state: Arc<GatewayState>) -> Router {
     finish_router(data_routes(Router::new()), state)
 }
 
-/// Admin UI, admin API, and liveness. Seerr mounts fall through to 404.
+/// Admin UI and admin API. Seerr mounts fall through to 404.
 pub fn build_admin_router(state: Arc<GatewayState>) -> Router {
-    finish_router(
-        admin_routes(Router::new()).route("/healthz", get(handle_healthz)),
-        state,
-    )
+    finish_router(admin_routes(Router::new()), state)
 }

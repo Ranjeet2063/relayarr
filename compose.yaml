@@ -2,7 +2,7 @@
 #   docker compose up -d
 #
 # Admin UI:  http://127.0.0.1:8790/admin/ui/
-# Seerr:     http://127.0.0.1:8787  (/radarr, /sonarr, /tautulli, /healthz)
+# Seerr:     http://127.0.0.1:8787  (/radarr, /sonarr, /tautulli)
 # MCP:       http://127.0.0.1:8788/mcp
 #
 # These ports are bound to 127.0.0.1, so only this machine can open them.

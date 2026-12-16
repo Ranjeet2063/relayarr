@@ -545,13 +545,12 @@ async fn test_end_to_end_gateway_admin_adapters_and_mcp() {
     let state = Arc::new(GatewayState::new(env).expect("gateway state init"));
     let app = build_router(Arc::clone(&state));
 
-    // Healthz
     let resp = app
         .clone()
         .oneshot(Request::builder().uri("/healthz").body(Body::empty()).unwrap())
         .await
         .unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 
     // Root redirects to /admin/ui/
     let resp = app
@@ -1271,7 +1270,7 @@ async fn test_single_listener_serves_both_planes() {
     assert!(!state.current().runtime.listeners_split);
     let app = build_router(state);
 
-    assert_eq!(oneshot_status(&app, "/healthz").await, StatusCode::OK);
+    assert_eq!(oneshot_status(&app, "/healthz").await, StatusCode::NOT_FOUND);
     assert_eq!(
         oneshot_status(&app, "/radarr/api/v3/system/status").await,
         StatusCode::SERVICE_UNAVAILABLE
@@ -1326,20 +1325,20 @@ async fn test_split_listeners_isolate_planes() {
     let data = build_data_router(Arc::clone(&state));
     let admin = build_admin_router(state);
 
-    for uri in ["/", "/admin", "/admin/ui/", "/admin/api/status"] {
+    for uri in ["/", "/healthz", "/admin", "/admin/ui/", "/admin/api/status"] {
         assert_eq!(
             oneshot_status(&data, uri).await,
             StatusCode::NOT_FOUND,
             "{uri} on the data plane"
         );
     }
-    assert_eq!(oneshot_status(&data, "/healthz").await, StatusCode::OK);
     assert_eq!(
         oneshot_status(&data, "/radarr/api/v3/system/status").await,
         StatusCode::SERVICE_UNAVAILABLE
     );
 
     for uri in [
+        "/healthz",
         "/radarr/api/v3/system/status",
         "/sonarr/api/v3/system/status",
         "/tautulli/api/v2",
@@ -1350,7 +1349,6 @@ async fn test_split_listeners_isolate_planes() {
             "{uri} on the admin plane"
         );
     }
-    assert_eq!(oneshot_status(&admin, "/healthz").await, StatusCode::OK);
     assert_eq!(oneshot_status(&admin, "/").await, StatusCode::FOUND);
 
     let resp = admin

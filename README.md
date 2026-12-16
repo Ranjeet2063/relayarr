@@ -91,7 +91,7 @@ flowchart LR
 
 | Port | Service | Exposure | Purpose |
 | :--- | :--- | :--- | :--- |
-| **`8787/tcp`** | `relayarr` data plane | `127.0.0.1:8787` in [`compose.yaml`](compose.yaml). See below to publish it on the LAN or leave it for a reverse proxy. | Seerr proxy routes (`/radarr/*`, `/sonarr/*`, `/tautulli/*`) and `/healthz`. Admin paths return 404. |
+| **`8787/tcp`** | `relayarr` data plane | `127.0.0.1:8787` in [`compose.yaml`](compose.yaml). See below to publish it on the LAN or leave it for a reverse proxy. | Seerr proxy routes (`/radarr/*`, `/sonarr/*`, `/tautulli/*`). Everything else, including `/healthz` and `/admin`, returns 404. |
 | **`8790/tcp`** | `relayarr` admin plane | `127.0.0.1:8790`. Never the Seerr DMZ. | `/`, `/admin/ui/`, and `/admin/api/*`. |
 | **`8788/tcp`** | `relayarr-mcp` | `127.0.0.1:8788`. Private LAN, VPN, or a reverse proxy only. | Streamable HTTP MCP (`POST /mcp`). Started with the stack. The sidecar calls the admin listener on `:8790`. Not used by Seerr. |
 
@@ -206,7 +206,7 @@ Follow https://raw.githubusercontent.com/yodie98/relayarr/main/docs/ai-setup-pro
 - **Reverse-proxy rate limiting:** Set `RELAYARR_TRUST_PROXY=true` only when Relayarr sits behind a trusted reverse proxy so password login rate limiting honors `X-Forwarded-For` without allowing direct-LAN spoofing.
 - **State permissions:** persistent SQLite/JSON state (`radarr.db`, `sonarr.db`, `audit.db`, `settings.json`, `rules.json`, `api-keys.json`) is written `0600`/`0700` under `/var/lib/relayarr`.
 - **Image pin:** `compose.yaml` uses `ghcr.io/yodie98/relayarr:latest` unless `RELAYARR_IMAGE` is set, so it tracks the current published release. Pin a version tag (`ghcr.io/yodie98/relayarr:0.2.3`) or an image digest for a reproducible deploy.
-- **Unauthenticated surface:** `/healthz` (`{"status":"ready"}`, no version or metadata), the admin UI assets (the SPA, including the login page), and the auth endpoints `GET /admin/api/auth/session`, `POST /admin/api/auth/login`, `POST /admin/api/auth/logout`, and `POST /admin/api/auth/setup`. Setup accepts a password only while first-run setup is still open; after that it returns 403. Every other admin route requires a session, OIDC token, admin key, or API key. Radarr, Sonarr, and Tautulli require their caller keys.
+- **Unauthenticated surface:** the admin UI assets (the SPA, including the login page) and the auth endpoints `GET /admin/api/auth/session`, `POST /admin/api/auth/login`, `POST /admin/api/auth/logout`, and `POST /admin/api/auth/setup`. Setup accepts a password only while first-run setup is still open; after that it returns 403. Every other admin route requires a session, OIDC token, admin key, or API key. Radarr, Sonarr, and Tautulli require their caller keys. There is no health URL on either listener.
 
 <details>
 <summary><strong>Environment variables reference</strong></summary>

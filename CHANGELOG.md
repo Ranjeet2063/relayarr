@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.3
+
+- **Separate admin listener:** Optional `RELAY_ADMIN_PORT`. When it is set and different from the service port, that socket serves `/healthz` and the Seerr mounts only, and the admin socket serves the UI and `/admin/api`. Leaving it unset keeps a single listener.
+- **Seerr service URL:** `app.service_url` is the base used when enrolling Seerr on a split install, so auto-configure does not reuse the admin Application URL.
+- **Fixes since v0.2.2:** Private DNS pinning for backend calls, loopback MCP by default, secrets and rules-path checks, OIDC ID-token nonce, session revoke on logout, and the journal and rules fail-closed work in `#55`–`#66`.
+
 ## v0.2.2
 
 - **OIDC JWT verification fix:** Enabled `jsonwebtoken`'s `rust_crypto` feature (required in `jsonwebtoken` 12) so OIDC token verification initializes a crypto provider cleanly instead of panicking at runtime, and added a regression test exercising JWT crypto verification.

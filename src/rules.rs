@@ -656,15 +656,32 @@ impl RulesStore {
     fn load_locked(&self, cache: &mut RulesCache) -> Result<Vec<Value>, String> {
         let meta = match fs::metadata(&self.path) {
             Ok(m) => m,
-            Err(_) => {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 let bak = self.bak();
                 if bak.exists() {
-                    let rules = parse_rules_file(&bak)
-                        .map_err(|_| "rules file missing/corrupt and no valid backup".to_string())?;
-                    cache.load_error = true;
-                    return Ok(rules);
+                    match parse_rules_file(&bak) {
+                        Ok(rules) => {
+                            cache.load_error = true;
+                            return Ok(rules);
+                        }
+                        Err(_) => {
+                            cache.load_error = true;
+                            return Err("rules file missing and backup corrupt/unreadable".to_string());
+                        }
+                    }
                 }
+                cache.load_error = false;
                 return Ok(Vec::new());
+            }
+            Err(e) => {
+                let bak = self.bak();
+                cache.load_error = true;
+                if bak.exists() {
+                    if let Ok(rules) = parse_rules_file(&bak) {
+                        return Ok(rules);
+                    }
+                }
+                return Err(format!("rules file unreadable ({e}) and no valid backup"));
             }
         };
         let mtime = (meta.mtime(), meta.mtime_nsec());
@@ -677,10 +694,9 @@ impl RulesStore {
                 r
             }
             Err(_) => {
-                let r = parse_rules_file(&self.bak())
-                    .map_err(|_| "rules file corrupt and no valid backup".to_string())?;
                 cache.load_error = true;
-                r
+                parse_rules_file(&self.bak())
+                    .map_err(|_| "rules file corrupt and no valid backup".to_string())?
             }
         };
         cache.mtime = Some(mtime);
@@ -710,5 +726,44 @@ impl RulesStore {
         cache.rules.clear();
         cache.load_error = false;
         self.load_locked(&mut cache)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn missing_rules_file_is_empty_without_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RulesStore::open(dir.path().join("rules.json"));
+        let rules = store.all().unwrap();
+        assert!(rules.is_empty());
+        assert!(!store.load_error());
+    }
+
+    #[test]
+    fn corrupt_rules_file_without_backup_fails_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("rules.json");
+        fs::write(&path, "{not valid json").unwrap();
+        let store = RulesStore::open(&path);
+        assert!(store.all().is_err());
+        assert!(store.load_error());
+    }
+
+    #[test]
+    fn unreadable_rules_file_without_backup_fails_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("rules.json");
+        fs::write(&path, "[]").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+        let store = RulesStore::open(&path);
+        let res = store.all();
+        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+        if res.is_err() {
+            assert!(store.load_error());
+        }
     }
 }

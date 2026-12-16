@@ -969,6 +969,7 @@ async fn ep_status(
         .as_ref()
         .map(|a| a.summary(7))
         .unwrap_or_else(|| json!({"days": 7, "total": 0, "upgraded": 0, "kept": 0, "blocked": 0}));
+    let counts = db_counts(rt);
     Json(json!({
         "principal": principal,
         "version": VERSION,
@@ -979,12 +980,70 @@ async fn ep_status(
             "tautulli": rt.tautulli.is_some(),
             "tmdb": !rt.tmdb_key.is_empty(),
         },
-        "counts": db_counts(rt),
+        "counts": counts,
         "rules_count": rules_count,
+        "rules_load_error": rt.rules_store.load_error(),
+        "settings_load_error": rt.settings_store.load_error,
         "notifications_configured": rt.notifier.as_ref().is_some_and(|n| n.enabled()),
         "activity_7d": activity_7d,
     }))
     .into_response()
+}
+
+fn count_started_ops(path: &std::path::Path) -> i64 {
+    let Ok(con) = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+        return 0;
+    };
+    con.query_row(
+        "SELECT count(*) FROM operations WHERE state='started'",
+        [],
+        |r| r.get::<_, i64>(0),
+    )
+    .unwrap_or(0)
+}
+
+fn readiness_issues(rt: &GatewayRuntime) -> Vec<String> {
+    let mut issues = Vec::new();
+    if let Err(e) = rt.rules_store.all() {
+        issues.push(format!("rules: {e}"));
+    } else if rt.rules_store.load_error() {
+        issues.push("rules: primary rules.json unreadable or corrupt (serving backup)".to_string());
+    }
+    if rt.settings_store.load_error {
+        issues.push("settings: settings.json unreadable or corrupt (running on backup/defaults)".to_string());
+    }
+    for (svc, path) in [
+        ("radarr", rt.radarr.as_ref().map(|c| &c.state_path)),
+        ("sonarr", rt.sonarr.as_ref().map(|c| &c.state_path)),
+    ] {
+        if let Some(p) = path {
+            let stuck = count_started_ops(p);
+            if stuck > 0 {
+                issues.push(format!("{svc} journal has {stuck} stuck started operation(s)"));
+            }
+        }
+    }
+    issues
+}
+
+async fn ep_ready(
+    State(state): State<Arc<GatewayState>>,
+    headers: HeaderMap,
+    method: Method,
+) -> Response {
+    let active = state.current();
+    let rt = &active.runtime;
+    if let Err(r) = require_auth(rt, &headers, &method).await {
+        return r;
+    }
+    let issues = readiness_issues(rt);
+    let ready = issues.is_empty();
+    let status = if ready {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
+    (status, Json(json!({ "ready": ready, "issues": issues }))).into_response()
 }
 
 fn seerr_cfg(rt: &GatewayRuntime) -> (String, String, bool) {
@@ -1275,10 +1334,15 @@ async fn ep_setup_check(
             match (v1, v2) {
                 (Ok(_), Ok(_)) => {
                     let count = rt.rules_store.all().map(|a| a.len()).unwrap_or(0);
+                    let rules_err = rt.rules_store.load_error();
                     checks.push(json!({
                         "name": "rules file valid",
-                        "ok": true,
-                        "detail": format!("{count} rules"),
+                        "ok": !rules_err,
+                        "detail": if rules_err {
+                            format!("Primary rules.json failed to load; serving backup ({count} rules)")
+                        } else {
+                            format!("{count} rules")
+                        },
                         "group": "gateway",
                         "section": Value::Null,
                     }));
@@ -1313,6 +1377,28 @@ async fn ep_setup_check(
         "group": "gateway",
         "section": Value::Null,
         "version": VERSION,
+    }));
+
+    let mut stuck_total = 0i64;
+    for path in [
+        rt.radarr.as_ref().map(|c| &c.state_path),
+        rt.sonarr.as_ref().map(|c| &c.state_path),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        stuck_total += count_started_ops(path);
+    }
+    checks.push(json!({
+        "name": "journal clean",
+        "ok": stuck_total == 0,
+        "detail": if stuck_total == 0 {
+            "No stuck started operations".to_string()
+        } else {
+            format!("{stuck_total} stuck started operation(s) blocking retries")
+        },
+        "group": "gateway",
+        "section": Value::Null,
     }));
 
     if let Some(ref audit) = rt.audit {
@@ -2047,7 +2133,10 @@ async fn ep_rules_list(
     if let Err(r) = require_auth(rt, &headers, &method).await {
         return r;
     }
-    let mut rules = rt.rules_store.all().unwrap_or_default();
+    let (mut rules, load_error_detail) = match rt.rules_store.all() {
+        Ok(r) => (r, None),
+        Err(e) => (Vec::new(), Some(e)),
+    };
     if let Some(svc) = params.get("service").filter(|s| !s.is_empty()) {
         rules.retain(|r| r.get("service").and_then(|v| v.as_str()) == Some(svc.as_str()));
     }
@@ -2056,7 +2145,13 @@ async fn ep_rules_list(
         .as_ref()
         .map(|a| a.rule_stats())
         .unwrap_or_else(|| json!({}));
-    Json(json!({ "rules": rules, "stats": stats })).into_response()
+    Json(json!({
+        "rules": rules,
+        "stats": stats,
+        "load_error": rt.rules_store.load_error(),
+        "load_error_detail": load_error_detail,
+    }))
+    .into_response()
 }
 
 async fn ep_rules_put(
@@ -2090,10 +2185,11 @@ async fn ep_rules_put(
             r["id"] = Value::String(id);
         }
     }
-    let mut others: Vec<Value> = rt
-        .rules_store
-        .all()
-        .unwrap_or_default()
+    let all = match rt.rules_store.all() {
+        Ok(a) => a,
+        Err(e) => return json_err(StatusCode::SERVICE_UNAVAILABLE, &e),
+    };
+    let mut others: Vec<Value> = all
         .into_iter()
         .filter(|r| r.get("service").and_then(|v| v.as_str()) != Some(service))
         .collect();
@@ -2141,16 +2237,20 @@ async fn ep_rules_create(
     };
     let id: String = Uuid::new_v4().simple().to_string().chars().take(12).collect();
     rule["id"] = Value::String(id);
-    let mut svc_rules = rt.rules_store.get(service).unwrap_or_default();
+    let mut svc_rules = match rt.rules_store.get(service) {
+        Ok(r) => r,
+        Err(e) => return json_err(StatusCode::SERVICE_UNAVAILABLE, &e),
+    };
     svc_rules.push(rule.clone());
     let validated = match validate_rules(&Value::Array(svc_rules), service, allowed.as_ref()) {
         Ok(v) => v,
         Err(e) => return json_err(StatusCode::BAD_REQUEST, &e.chars().take(300).collect::<String>()),
     };
-    let mut others: Vec<Value> = rt
-        .rules_store
-        .all()
-        .unwrap_or_default()
+    let all = match rt.rules_store.all() {
+        Ok(a) => a,
+        Err(e) => return json_err(StatusCode::SERVICE_UNAVAILABLE, &e),
+    };
+    let mut others: Vec<Value> = all
         .into_iter()
         .filter(|r| r.get("service").and_then(|v| v.as_str()) != Some(service))
         .collect();
@@ -2187,7 +2287,10 @@ async fn ep_rules_update(
         Ok(x) => x,
         Err(r) => return r,
     };
-    let all = rt.rules_store.all().unwrap_or_default();
+    let all = match rt.rules_store.all() {
+        Ok(a) => a,
+        Err(e) => return json_err(StatusCode::SERVICE_UNAVAILABLE, &e),
+    };
     let Some(existing) = all.iter().find(|r| r.get("id").and_then(|v| v.as_str()) == Some(&rule_id)) else {
         return json_err(StatusCode::NOT_FOUND, "rule not found");
     };
@@ -2250,7 +2353,10 @@ async fn ep_rules_delete(
         Ok(x) => x,
         Err(r) => return r,
     };
-    let all = rt.rules_store.all().unwrap_or_default();
+    let all = match rt.rules_store.all() {
+        Ok(a) => a,
+        Err(e) => return json_err(StatusCode::SERVICE_UNAVAILABLE, &e),
+    };
     let before = all.len();
     let kept: Vec<Value> = all
         .into_iter()
@@ -3683,6 +3789,7 @@ pub fn build_router(state: Arc<GatewayState>) -> Router {
         .route("/admin/api/api-keys/{key_id}/rotate", post(ep_api_key_rotate))
         // Status, Checks, Audit, Notifications
         .route("/admin/api/status", get(ep_status))
+        .route("/admin/api/ready", get(ep_ready))
         .route("/admin/api/setup-check", get(ep_setup_check))
         .route("/admin/api/journal", get(ep_journal_list))
         .route("/admin/api/journal/{service}/{key}", delete(ep_journal_clear))

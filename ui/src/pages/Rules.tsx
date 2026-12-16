@@ -20,6 +20,7 @@ import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, us
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { toast } from "sonner";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -1078,6 +1079,7 @@ function RulesPanel({ service, initialPreviewId, onCountChange }: { service: "ra
   const [testOpen, setTestOpen] = useState(false);
   const [editing, setEditing] = useState<any | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<any | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -1092,6 +1094,11 @@ function RulesPanel({ service, initialPreviewId, onCountChange }: { service: "ra
       ]);
       setRules([...(r.rules || [])].sort(byPriority));
       setStats(r.stats || {});
+      setLoadError(
+        r.load_error
+          ? (r.load_error_detail || "rules.json could not be parsed or read; serving backup or failing closed.")
+          : null
+      );
       setProfiles(p.profiles || []);
       const effRoots = s?.roots_effective?.[service] || [];
       setRootFolders(Array.isArray(effRoots) ? effRoots : []);
@@ -1178,6 +1185,12 @@ function RulesPanel({ service, initialPreviewId, onCountChange }: { service: "ra
 
   return (
     <div className="flex flex-col gap-4">
+      {loadError && (
+        <Alert variant="destructive">
+          <AlertTitle>Rules file failed to load</AlertTitle>
+          <AlertDescription>{loadError}</AlertDescription>
+        </Alert>
+      )}
       <Card>
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>

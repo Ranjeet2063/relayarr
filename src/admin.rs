@@ -1182,6 +1182,7 @@ async fn ep_setup_check(
     State(state): State<Arc<GatewayState>>,
     headers: HeaderMap,
     method: Method,
+    uri: Uri,
 ) -> Response {
     let active = state.current();
     let rt = &active.runtime;
@@ -1265,6 +1266,15 @@ async fn ep_setup_check(
     }
 
     let (s_url, s_key, s_conf) = seerr_cfg(rt);
+    let eligible: Vec<&str> = ["radarr", "sonarr", "tautulli"]
+        .into_iter()
+        .filter(|svc| match *svc {
+            "radarr" => rt.radarr.is_some(),
+            "sonarr" => rt.sonarr.is_some(),
+            "tautulli" => rt.tautulli.is_some(),
+            _ => false,
+        })
+        .collect();
     if s_conf {
         let client = build_http_client(8.0);
         let r_status = client.get(format!("{s_url}/api/v1/status")).send().await.ok();
@@ -1306,6 +1316,7 @@ async fn ep_setup_check(
             "group": "seerr",
             "section": "seerr",
         }));
+        checks.extend(seerr_enrollment_checks(rt, &headers, &uri, &s_url, &s_key, st_auth == Some(200), &eligible).await);
     } else {
         checks.push(json!({
             "name": "seerr backend online",
@@ -1321,6 +1332,9 @@ async fn ep_setup_check(
             "group": "seerr",
             "section": "seerr",
         }));
+        for svc in &eligible {
+            checks.push(seerr_enrollment_row(svc, false, "Set the Seerr URL and API key first"));
+        }
     }
 
     match (rt.rules_store.get("radarr"), rt.rules_store.get("sonarr")) {
@@ -3387,6 +3401,105 @@ fn norm_base(v: &str) -> String {
     }
 }
 
+fn seerr_enrollment_row(svc: &str, ok: bool, detail: &str) -> Value {
+    json!({
+        "name": format!("{svc} in seerr"),
+        "ok": ok,
+        "detail": detail,
+        "group": "seerr",
+        "section": "seerr",
+    })
+}
+
+fn describe_seerr_enrollment(svc: &str, entries: &[Value], target: &SeerrTarget) -> (bool, String) {
+    let place = format!("{}:{}{}", target.hostname, target.port, target.url_base);
+    let meaningful: Vec<&Value> = entries
+        .iter()
+        .filter(|e| {
+            e.get("hostname")
+                .and_then(|v| v.as_str())
+                .is_some_and(|s| !s.trim().is_empty())
+                || e.get("apiKey")
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|s| !s.is_empty())
+        })
+        .collect();
+    if let Some(m) = meaningful.iter().copied().find(|e| entry_matches(e, target)) {
+        if svc == "tautulli" || m.get("isDefault").and_then(|v| v.as_bool()).unwrap_or(false) {
+            let detail = if svc == "tautulli" {
+                format!("Points at {place}")
+            } else {
+                format!("Default at {place}")
+            };
+            return (true, detail);
+        }
+        return (false, format!("Points at {place} but is not the default"));
+    }
+    if meaningful.iter().any(|e| entry_same_endpoint(e, target)) {
+        return (
+            false,
+            format!("Same host and port as {place}, wrong URL base or API key"),
+        );
+    }
+    if meaningful.is_empty() {
+        return (false, "Not added in Seerr".to_string());
+    }
+    (false, "Seerr server does not point at Relayarr".to_string())
+}
+
+async fn seerr_enrollment_checks(
+    rt: &GatewayRuntime,
+    headers: &HeaderMap,
+    uri: &Uri,
+    seerr_url: &str,
+    seerr_key: &str,
+    key_ok: bool,
+    services: &[&str],
+) -> Vec<Value> {
+    if !key_ok {
+        return services
+            .iter()
+            .map(|svc| seerr_enrollment_row(svc, false, "Seerr API key could not list servers"))
+            .collect();
+    }
+    let client = SeerrAdminClient::new(seerr_url, seerr_key, 8.0);
+    let mut out = Vec::with_capacity(services.len());
+    for svc in services {
+        let target = match seerr_target(rt, headers, uri, svc) {
+            Ok(t) => t,
+            Err(msg) => {
+                out.push(seerr_enrollment_row(svc, false, &msg));
+                continue;
+            }
+        };
+        let listed = if *svc == "tautulli" {
+            client.get_tautulli().await.map(|v| vec![v]).map_err(|e| e.message)
+        } else if *svc == "sonarr" {
+            client.list_sonarr().await.map(|v| match v {
+                Value::Array(rows) => rows,
+                _ => Vec::new(),
+            }).map_err(|e| e.message)
+        } else {
+            client.list_radarr().await.map(|v| match v {
+                Value::Array(rows) => rows,
+                _ => Vec::new(),
+            }).map_err(|e| e.message)
+        };
+        match listed {
+            Err(msg) => out.push(seerr_enrollment_row(
+                svc,
+                false,
+                &msg.chars().take(200).collect::<String>(),
+            )),
+            Ok(entries) => {
+                let (ok, detail) = describe_seerr_enrollment(svc, &entries, &target);
+                out.push(seerr_enrollment_row(svc, ok, &detail));
+            }
+        }
+    }
+    out
+}
+
 fn entry_matches(entry: &Value, target: &SeerrTarget) -> bool {
     let ub = entry
         .get("urlBase")
@@ -3398,6 +3511,16 @@ fn entry_matches(entry: &Value, target: &SeerrTarget) -> bool {
         && entry.get("useSsl").and_then(|v| v.as_bool()).unwrap_or(false) == target.use_ssl
         && norm_base(ub) == norm_base(&target.url_base)
         && entry.get("apiKey").and_then(|v| v.as_str()).unwrap_or("") == target.api_key
+}
+
+/// Seerr's OpenAPI schema marks `id` read-only. PUT /settings/radarr/{id}
+/// returns HTTP 400 `request/body/id is read-only` when the body includes it.
+fn seerr_put_body(body: &Value) -> Value {
+    let mut out = body.clone();
+    if let Some(obj) = out.as_object_mut() {
+        obj.remove("id");
+    }
+    out
 }
 
 fn entry_same_endpoint(entry: &Value, target: &SeerrTarget) -> bool {
@@ -3567,9 +3690,14 @@ async fn ep_seerr_auto_configure(
             .filter_map(|x| x.as_str().map(str::to_string))
             .collect()
     });
+    // A missing or empty list means every service. The UI used to post [] for
+    // Auto-configure all, and that filtered the loop down to nothing.
     let services: Vec<&str> = ["radarr", "sonarr", "tautulli"]
         .into_iter()
-        .filter(|s| wanted.as_ref().is_none_or(|w| w.iter().any(|x| x == s)))
+        .filter(|s| match &wanted {
+            Some(w) if !w.is_empty() => w.iter().any(|x| x == s),
+            _ => true,
+        })
         .collect();
 
     let client = SeerrAdminClient::new(&url, &key, 10.0);
@@ -3606,6 +3734,7 @@ async fn ep_seerr_auto_configure(
             "hostname": target.hostname,
             "port": target.port,
             "useSsl": target.use_ssl,
+            "baseUrl": target.url_base,
             "urlBase": target.url_base,
             "apiKey": target.api_key,
         });
@@ -3649,10 +3778,11 @@ async fn ep_seerr_auto_configure(
                             let mut promoted = m.clone();
                             promoted["isDefault"] = Value::Bool(true);
                             let eid = as_strict_i64(m.get("id")).unwrap_or(0);
+                            let payload = seerr_put_body(&promoted);
                             let upd = if *svc == "radarr" {
-                                client.update_radarr(eid, &promoted).await
+                                client.update_radarr(eid, &payload).await
                             } else {
-                                client.update_sonarr(eid, &promoted).await
+                                client.update_sonarr(eid, &payload).await
                             };
                             match upd {
                                 Ok(_) => json!({"action": "promoted_default", "detail": "was pointing at Relayarr; set as default in Seerr"}),
@@ -3665,18 +3795,17 @@ async fn ep_seerr_auto_configure(
                             obj.insert("hostname".into(), json!(target.hostname));
                             obj.insert("port".into(), json!(target.port));
                             obj.insert("useSsl".into(), json!(target.use_ssl));
+                            obj.insert("baseUrl".into(), json!(target.url_base));
                             obj.insert("urlBase".into(), json!(target.url_base));
-                            if obj.contains_key("baseUrl") {
-                                obj.insert("baseUrl".into(), json!(target.url_base));
-                            }
                             obj.insert("apiKey".into(), json!(target.api_key));
                             obj.insert("isDefault".into(), Value::Bool(true));
                         }
                         let eid = as_strict_i64(m.get("id")).unwrap_or(0);
+                        let payload = seerr_put_body(&repaired);
                         let upd = if *svc == "radarr" {
-                            client.update_radarr(eid, &repaired).await
+                            client.update_radarr(eid, &payload).await
                         } else {
-                            client.update_sonarr(eid, &repaired).await
+                            client.update_sonarr(eid, &payload).await
                         };
                         match upd {
                             Ok(_) => json!({"action": "repaired", "detail": "was pointing at Relayarr with the wrong URL base/key; corrected in Seerr"}),
@@ -4192,4 +4321,62 @@ pub fn build_data_router(state: Arc<GatewayState>) -> Router {
 /// Admin UI and admin API. Seerr mounts fall through to 404.
 pub fn build_admin_router(state: Arc<GatewayState>) -> Router {
     finish_router(admin_routes(Router::new()), state)
+}
+
+#[cfg(test)]
+mod seerr_enrollment_tests {
+    use super::*;
+
+    fn target() -> SeerrTarget {
+        SeerrTarget {
+            hostname: "relayarr.example.com".into(),
+            port: 8787,
+            use_ssl: true,
+            url_base: "/radarr".into(),
+            api_key: "caller-key".into(),
+        }
+    }
+
+    #[test]
+    fn seerr_enrollment_requires_a_matching_default() {
+        let elsewhere = json!([{
+            "hostname": "radarr",
+            "port": 7878,
+            "useSsl": false,
+            "baseUrl": "",
+            "apiKey": "other",
+            "isDefault": true
+        }]);
+        let (ok, detail) = describe_seerr_enrollment("radarr", elsewhere.as_array().unwrap(), &target());
+        assert!(!ok, "{detail}");
+        assert!(detail.contains("does not point"));
+
+        let not_default = json!([{
+            "hostname": "relayarr.example.com",
+            "port": 8787,
+            "useSsl": true,
+            "baseUrl": "/radarr",
+            "apiKey": "caller-key",
+            "isDefault": false
+        }]);
+        let (ok, detail) = describe_seerr_enrollment("radarr", not_default.as_array().unwrap(), &target());
+        assert!(!ok, "{detail}");
+        assert!(detail.contains("not the default"));
+
+        let good = json!([{
+            "hostname": "relayarr.example.com",
+            "port": 8787,
+            "useSsl": true,
+            "baseUrl": "/radarr",
+            "apiKey": "caller-key",
+            "isDefault": true
+        }]);
+        let (ok, detail) = describe_seerr_enrollment("radarr", good.as_array().unwrap(), &target());
+        assert!(ok, "{detail}");
+        assert_eq!(detail, "Default at relayarr.example.com:8787/radarr");
+
+        let (ok, detail) = describe_seerr_enrollment("radarr", &[], &target());
+        assert!(!ok);
+        assert_eq!(detail, "Not added in Seerr");
+    }
 }

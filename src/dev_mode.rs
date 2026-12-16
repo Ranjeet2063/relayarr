@@ -644,6 +644,12 @@ async fn seerr_radarr_put(
     if !seerr_csrf_ok(&headers) {
         return seerr_resp(StatusCode::FORBIDDEN, json!({ "message": "invalid csrf token" }));
     }
+    if body.get("id").is_some() {
+        return seerr_resp(
+            StatusCode::BAD_REQUEST,
+            json!({ "message": "request/body/id is read-only" }),
+        );
+    }
     let mut st = cfg.seerr_state.lock().unwrap();
     for entry in &mut st.radarr {
         if entry.get("id").and_then(|v| v.as_i64()) == Some(eid) {
@@ -702,6 +708,12 @@ async fn seerr_sonarr_put(
     }
     if !seerr_csrf_ok(&headers) {
         return seerr_resp(StatusCode::FORBIDDEN, json!({ "message": "invalid csrf token" }));
+    }
+    if body.get("id").is_some() {
+        return seerr_resp(
+            StatusCode::BAD_REQUEST,
+            json!({ "message": "request/body/id is read-only" }),
+        );
     }
     let mut st = cfg.seerr_state.lock().unwrap();
     for entry in &mut st.sonarr {

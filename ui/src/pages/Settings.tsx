@@ -66,6 +66,45 @@ function KeyField({ label, saved, value, onChange, warning }: { label: string; s
   );
 }
 
+function serviceUrlExample(name: string): { placeholder: string; hint: string } {
+  if (name === "sonarr") {
+    return {
+      placeholder: "http://192.168.1.20:8989",
+      hint: "http://sonarr:8989 or http://192.168.1.20:8989. /api/v3 is added if you leave it off.",
+    };
+  }
+  if (name === "tautulli") {
+    return {
+      placeholder: "http://192.168.1.20:8181",
+      hint: "http://tautulli:8181 or http://192.168.1.20:8181. /api/v2 is added if you leave it off.",
+    };
+  }
+  return {
+    placeholder: "http://192.168.1.20:7878",
+    hint: "http://radarr:7878 or http://192.168.1.20:7878. /api/v3 is added if you leave it off.",
+  };
+}
+
+function completeServiceUrl(name: string, raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const suffix = name === "tautulli" ? "/api/v2" : "/api/v3";
+  let s = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed) ? trimmed : `http://${trimmed}`;
+  s = s.replace(/\/+$/, "");
+  if (s.endsWith(suffix)) return s;
+  try {
+    const u = new URL(s);
+    const path = u.pathname.replace(/\/+$/, "");
+    if (path === "" || path === "/") {
+      u.pathname = suffix;
+      return u.toString().replace(/\/+$/, "");
+    }
+  } catch {
+    return s;
+  }
+  return s;
+}
+
 function formatFreeSpace(bytes: number): string {
   if (bytes >= 1e12) return `${(bytes / 1e12).toFixed(1)} TB`;
   if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
@@ -117,8 +156,10 @@ function ServiceCard({ name, view, savedRoots, effectiveRoots, onSaved }: {
 
   async function test() {
     setBusy("test");
+    const nextUrl = completeServiceUrl(name, url);
+    if (nextUrl !== url) setUrl(nextUrl);
     try {
-      const r = await api.testService({ service: name, ...(url ? { url } : {}), ...(key ? { key } : {}) });
+      const r = await api.testService({ service: name, ...(nextUrl ? { url: nextUrl } : {}), ...(key ? { key } : {}) });
       if (r.ok) toast.success(`${meta.title} reachable (status ${r.status}${r.detail ? ` — ${r.detail}` : ""})`);
       else toast.error(`${meta.title} test failed (status ${r.status || r.error || "error"})`);
     } catch (e) {
@@ -131,8 +172,10 @@ function ServiceCard({ name, view, savedRoots, effectiveRoots, onSaved }: {
   async function save() {
     setBusy("save");
     try {
+      const nextUrl = completeServiceUrl(name, url);
+      if (nextUrl !== url) setUrl(nextUrl);
       const patch: any = { services: { [name]: {} } };
-      patch.services[name][meta.urlField] = url.trim() ? url.trim() : null;
+      patch.services[name][meta.urlField] = nextUrl ? nextUrl : null;
       if (key) patch.services[name][meta.keyField] = key;
       if (isArrService && foldersLoaded) patch.roots = { [name]: selected };
       await api.saveSettings(patch);
@@ -163,8 +206,8 @@ function ServiceCard({ name, view, savedRoots, effectiveRoots, onSaved }: {
           <div className="flex min-w-0 flex-col gap-4">
             <Field>
               <FieldLabel>{meta.urlLabel}</FieldLabel>
-              <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder={view?.[meta.urlField] || "https://…"} />
-              <FieldDescription>Leave blank to use the environment default.</FieldDescription>
+              <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder={serviceUrlExample(name).placeholder} spellCheck={false} />
+              <FieldDescription>{serviceUrlExample(name).hint}</FieldDescription>
             </Field>
             <KeyField label={meta.keyLabel} saved={view?.key} value={key} onChange={setKey} />
             <div className="flex gap-2">

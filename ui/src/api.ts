@@ -92,7 +92,11 @@ export const api = {
     override?.url || override?.api_key
       ? request<any>("/admin/api/seerr/servers", { method: "POST", body: JSON.stringify(override) })
       : request<any>("/admin/api/seerr/servers"),
-  seerrAutoConfigure: (services?: string[]) => request<any>("/admin/api/seerr/auto-configure", { method: "POST", body: JSON.stringify({ services: services || [] }) }),
+  seerrAutoConfigure: (services?: string[]) =>
+    request<any>("/admin/api/seerr/auto-configure", {
+      method: "POST",
+      body: JSON.stringify(services && services.length ? { services } : {}),
+    }),
   apiKeys: () => request<any>("/admin/api/api-keys"),
   createApiKey: (body: unknown) => request<any>("/admin/api/api-keys", { method: "POST", body: JSON.stringify(body) }),
   revokeApiKey: (id: string) => request<any>(`/admin/api/api-keys/${id}`, { method: "DELETE" }),

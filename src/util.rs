@@ -135,30 +135,38 @@ pub fn validate_service_url(service: &str, raw: &str) -> Result<String, String> 
         "tautulli" => "/api/v2",
         _ => return Err(format!("unknown service '{service}'")),
     };
-    if raw.chars().any(|c| matches!(c, '?' | '#' | '%' | '\\') || c.is_whitespace() || (c as u32) < 32) {
-        return Err(format!(
-            "invalid {service} url (https, or private-LAN/Docker http; path must be {suffix})"
-        ));
-    }
-    let u = Url::parse(raw).map_err(|_| {
+    let err = || {
         format!("invalid {service} url (https, or private-LAN/Docker http; path must be {suffix})")
-    })?;
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed
+            .chars()
+            .any(|c| matches!(c, '?' | '#' | '%' | '\\') || c.is_whitespace() || (c as u32) < 32)
+    {
+        return Err(err());
+    }
+    let with_scheme = if trimmed.contains("://") {
+        trimmed.to_string()
+    } else {
+        format!("http://{trimmed}")
+    };
+    let mut u = Url::parse(&with_scheme).map_err(|_| err())?;
+    let path = u.path().trim_end_matches('/');
+    if !path.is_empty() && path != suffix {
+        return Err(err());
+    }
+    u.set_path(suffix);
     let host = match u.host_str() {
         Some(h) if !h.is_empty() => h,
-        _ => {
-            return Err(format!(
-                "invalid {service} url (https, or private-LAN/Docker http; path must be {suffix})"
-            ))
-        }
+        _ => return Err(err()),
     };
     let scheme_ok = u.scheme() == "https" || (u.scheme() == "http" && is_local_http_host(host));
-    let has_userinfo = !u.username().is_empty() || u.password().is_some() || raw.contains('@');
-    if has_userinfo || u.path() != suffix || !scheme_ok || u.port() == Some(0) {
-        return Err(format!(
-            "invalid {service} url (https, or private-LAN/Docker http; path must be {suffix})"
-        ));
+    let has_userinfo = !u.username().is_empty() || u.password().is_some() || with_scheme.contains('@');
+    if has_userinfo || !scheme_ok || u.port() == Some(0) {
+        return Err(err());
     }
-    Ok(raw.to_string())
+    Ok(u.as_str().trim_end_matches('/').to_string())
 }
 
 /// Build an HTTP client pinned to private addresses resolved for a plaintext
@@ -451,6 +459,26 @@ mod tests {
         assert!(validate_service_url("radarr", "http://radarr.local:7878/api/v3").is_ok());
         assert!(validate_service_url("sonarr", "http://sonarr.ts.net:8989/api/v3").is_ok());
         assert!(validate_service_url("tautulli", "http://tautulli.internal:8181/api/v2").is_ok());
+        assert_eq!(
+            validate_service_url("radarr", "http://127.0.0.1:7878/api/v3").unwrap(),
+            "http://127.0.0.1:7878/api/v3"
+        );
+        assert_eq!(
+            validate_service_url("radarr", "http://192.168.1.20:7878").unwrap(),
+            "http://192.168.1.20:7878/api/v3"
+        );
+        assert_eq!(
+            validate_service_url("radarr", "radarr:7878").unwrap(),
+            "http://radarr:7878/api/v3"
+        );
+        assert_eq!(
+            validate_service_url("sonarr", "http://192.168.1.20:8989/").unwrap(),
+            "http://192.168.1.20:8989/api/v3"
+        );
+        assert_eq!(
+            validate_service_url("tautulli", "http://192.168.1.20:8181").unwrap(),
+            "http://192.168.1.20:8181/api/v2"
+        );
 
         // Blocked plaintext http hosts
         assert!(validate_service_url("radarr", "http://169.254.169.254/api/v3").is_err());

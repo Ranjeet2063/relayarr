@@ -43,6 +43,9 @@ function groupOf(check: any): string {
 const CHECK_LABELS: Record<string, string> = {
   "seerr backend online": "Server reachable",
   "seerr api key": "API key",
+  "radarr in seerr": "Radarr server",
+  "sonarr in seerr": "Sonarr server",
+  "tautulli in seerr": "Tautulli server",
   "radarr backend online": "Server reachable",
   "sonarr backend online": "Server reachable",
   "tautulli backend online": "Server reachable",
@@ -150,7 +153,7 @@ export function SetupCheckPanel({ onJump }: { onJump?: (section: string) => void
               )}
             </div>
             <CardDescription>
-              Service connectivity, API keys, and local state.
+              Service connectivity, API keys, Seerr servers, and local state.
             </CardDescription>
           </div>
           <div className="flex shrink-0 items-center gap-2">

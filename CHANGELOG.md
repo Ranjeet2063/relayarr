@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.8
+
+- **Service URLs.** Radarr, Sonarr, and Tautulli show a hostname and an IP example. A host or IP without `/api/v3` or `/api/v2` gets that path on save and on Test connection.
+- **Seerr auto-configure.** Updating a Radarr or Sonarr server no longer sends `id`. Seerr rejects that field as read-only (`HTTP 400`). Auto-configure all configures every ready service.
+- **Seerr status.** When Radarr, Sonarr, or Tautulli is configured in Relayarr, the Seerr system check requires that same service in Seerr to point at Relayarr. Radarr and Sonarr must also be the default server.
+
 ## v0.2.7
 
 - **No TMDB API key.** Relayarr does not call `api.themoviedb.org`. Movie ids and scores come from Radarr. Series ids and the one series rating come from Sonarr.

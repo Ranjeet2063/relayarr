@@ -1544,6 +1544,7 @@ async fn test_radarr_save_without_roots_stays_visible() {
     assert_eq!(body["services"]["radarr"]["key"]["set"], json!(true));
 
     let resp = app
+        .clone()
         .oneshot(
             Request::builder()
                 .method("POST")
@@ -1558,6 +1559,26 @@ async fn test_radarr_save_without_roots_stays_visible() {
     let body = read_json(resp).await;
     assert_eq!(body["results"]["sonarr"]["action"], json!("not_configured"));
     assert_eq!(body["results"]["tautulli"]["action"], json!("not_configured"));
+    assert!(body["results"].get("radarr").is_none());
+
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/admin/api/seerr/auto-configure")
+                .header("X-Relayarr-Admin-Key", &admin_key)
+                .header("content-type", "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+    let body = read_json(resp).await;
+    assert_eq!(
+        body["error"],
+        json!("Set the Application URL so Seerr can be enrolled.")
+    );
 }
 
 #[tokio::test]

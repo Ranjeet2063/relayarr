@@ -329,7 +329,7 @@ pub fn validate_patch(patch: &Value) -> Result<(), String> {
                         validate_app_url(s)?;
                     }
                 } else if !s.trim().is_empty() && s.trim().len() < 16 {
-                    return Err("seerr.api_key must be at least 16 characters (or blank to clear)".to_string());
+                    return Err("seerr.api_key must be at least 16 characters (or null to clear)".to_string());
                 }
             }
         }
@@ -351,7 +351,7 @@ pub fn validate_patch(patch: &Value) -> Result<(), String> {
                     .as_str()
                     .ok_or_else(|| "gateway.seerr_key must be a string or null".to_string())?;
                 if !s.trim().is_empty() && s.trim().len() < 32 {
-                    return Err("gateway.seerr_key must be at least 32 characters (or blank to clear)".to_string());
+                    return Err("gateway.seerr_key must be at least 32 characters (or null to clear)".to_string());
                 }
             }
         }
@@ -770,11 +770,14 @@ impl SettingsStore {
 
         if let Some(gw) = patch.get("gateway").and_then(|v| v.as_object()) {
             for (field, value) in gw {
-                let v = match value.as_str() {
-                    Some(s) if !s.trim().is_empty() => s.trim().to_string(),
-                    _ => String::new(),
-                };
-                new["gateway"][field] = Value::String(v);
+                if value.is_null() {
+                    new["gateway"][field] = Value::String(String::new());
+                } else if let Some(s) = value.as_str() {
+                    if s.trim().is_empty() {
+                        continue;
+                    }
+                    new["gateway"][field] = Value::String(s.trim().to_string());
+                }
             }
         }
 
@@ -867,7 +870,7 @@ impl SettingsStore {
                             }
                         }
                     }
-                    "discord_url" | "ntfy_token" | "webhook_url" => {
+                    "discord_url" | "ntfy_url" | "ntfy_token" | "webhook_url" => {
                         if value.is_null() {
                             new["notifications"][field] = Value::String(String::new());
                         } else if let Some(s) = value.as_str() {
@@ -880,13 +883,6 @@ impl SettingsStore {
                                 validate_app_url(s)?
                             };
                             new["notifications"][field] = Value::String(cleaned);
-                        }
-                    }
-                    "ntfy_url" => {
-                        if value.is_null() || value.as_str().is_some_and(|s| s.trim().is_empty()) {
-                            new["notifications"][field] = Value::String(String::new());
-                        } else if let Some(s) = value.as_str() {
-                            new["notifications"][field] = Value::String(validate_app_url(s)?);
                         }
                     }
                     "ntfy_topic" => {

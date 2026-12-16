@@ -91,7 +91,6 @@ services:
       MCP_PORT: "8788"
       RELAYARR_ADMIN_BASE_URL: http://relayarr-private:8787
       RELAYARR_ADMIN_KEY_FILE: /run/secrets/admin-key
-      RELAYARR_PUBLIC_BASE_URL: ${RELAYARR_PUBLIC_BASE_URL:-https://relayarr.example.com}
     volumes:
       - ${RELAYARR_SECRETS_DIR:-./secrets}:/run/secrets:ro
     networks:

@@ -13,6 +13,10 @@
 #
 # Then set RELAYARR_ADMIN_PASSWORD_HASH (or RELAYARR_ADMIN_PASSWORD) and upstream URLs
 # in .env (or configure upstreams in the Admin UI after starting).
+#
+# Image: `latest` tracks the current published release. For a reproducible
+# deploy, pin a version tag (ghcr.io/yodie98/relayarr:v0.2.2) or a digest.
+# examples/docker-compose.operator.yml requires RELAYARR_IMAGE to be a digest.
 
 services:
   forwarder:
@@ -70,7 +74,6 @@ services:
       #   Tautulli: http://127.0.0.1:18181/api/v2
       # Generate password hash: printf 'your-password' | docker run --rm -i ghcr.io/yodie98/relayarr:latest --hash-password
       RELAYARR_ADMIN_PASSWORD_HASH: "${RELAYARR_ADMIN_PASSWORD_HASH:-}"
-      RELAYARR_PUBLIC_BASE_URL: "${RELAYARR_PUBLIC_BASE_URL:-}"
       # Optional: set to true only if behind a trusted reverse proxy (for X-Forwarded-For login rate limiting)
       RELAYARR_TRUST_PROXY: "${RELAYARR_TRUST_PROXY:-false}"
     volumes:
@@ -99,7 +102,6 @@ services:
       MCP_PORT: "8788"
       RELAYARR_ADMIN_BASE_URL: "http://forwarder:8787"
       RELAYARR_ADMIN_KEY_FILE: "/run/secrets/admin-key"
-      RELAYARR_PUBLIC_BASE_URL: "${RELAYARR_PUBLIC_BASE_URL:-}"
     volumes:
       - ./secrets:/run/secrets:ro
     healthcheck:

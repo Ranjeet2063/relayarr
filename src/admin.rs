@@ -22,7 +22,7 @@ use uuid::Uuid;
 
 use crate::actions::{catalog_for, public_view_in, should_notify_denied_in};
 use crate::api_keys::ApiKeyRecord;
-use crate::audit::{AuditMeta, AuditQuery};
+use crate::audit::{AuditMeta, AuditQuery, MAX_AUDIT_OFFSET};
 use crate::auth::{
     derive_session_secret, hash_password, make_session_token, resolve_principal,
     revoke_session_token, trust_proxy_headers, verify_password, AdminConfig, COOKIE_NAME,
@@ -1975,7 +1975,18 @@ async fn ep_audit(
         q: params.get("q").filter(|s| !s.is_empty()).cloned(),
         since: params.get("since").and_then(|s| s.parse().ok()),
         until: params.get("until").and_then(|s| s.parse().ok()),
-        offset: params.get("offset").and_then(|s| s.parse().ok()).unwrap_or(0),
+        offset: match params.get("offset") {
+            None => 0,
+            Some(raw) => match raw.parse::<u64>() {
+                Ok(n) if n <= MAX_AUDIT_OFFSET as u64 => n as usize,
+                _ => {
+                    return json_err(
+                        StatusCode::BAD_REQUEST,
+                        "offset must be an integer from 0 to 1000000",
+                    );
+                }
+            },
+        },
     };
     let mut events = audit.query(&q);
     enrich_audit_events(&active, &mut events).await;
@@ -2902,15 +2913,13 @@ async fn ep_change_password(
     }
 
     let mut cfg = admin_lock.write().await;
-    if !cfg.password_hash.is_empty() && !verify_password(current, &cfg.password_hash) {
+    let initial_password = cfg.password_hash.is_empty();
+    if !initial_password && !verify_password(current, &cfg.password_hash) {
         state.login_limiter.record_failure(peer_addr, &headers);
         return json_err(StatusCode::UNAUTHORIZED, "current password incorrect");
     }
-    if new_pw.len() < 8 {
-        return json_err(
-            StatusCode::BAD_REQUEST,
-            "new password must be at least 8 characters",
-        );
+    if new_pw.len() < 8 || new_pw.len() > 256 {
+        return json_err(StatusCode::BAD_REQUEST, "new password must be 8–256 characters");
     }
     let new_hash = hash_password(new_pw);
     let new_epoch = cfg.session_epoch + 1;
@@ -2941,7 +2950,11 @@ async fn ep_change_password(
             "POST",
             &principal,
             "",
-            "password changed",
+            if initial_password {
+                "initial local password set"
+            } else {
+                "password changed"
+            },
             200,
             AuditMeta::default(),
         );

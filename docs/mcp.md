@@ -110,9 +110,10 @@ curl -X POST https://your-host.example.com/mcp \
 ```
 
 Env for the HTTP service: `RELAYARR_ADMIN_BASE_URL` (gateway URL from
-inside the network), `RELAYARR_ADMIN_KEY_FILE` (or `RELAYARR_ADMIN_KEY`),
-`RELAYARR_PUBLIC_BASE_URL` (used only for OAuth metadata URLs),
-`MCP_HOST`, `MCP_PORT`.
+inside the network), `RELAYARR_ADMIN_KEY_FILE` (or `RELAYARR_ADMIN_KEY`;
+the file is read with the same owner, mode, and symlink checks as the
+gateway), `MCP_HOST`, `MCP_PORT`. HTTP MCP does not publish OAuth
+discovery metadata. Clients authenticate with the static Bearer token.
 
 ### API keys (recommended over the master admin key)
 

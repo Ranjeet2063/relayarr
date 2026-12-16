@@ -432,7 +432,9 @@ pub fn load_gateway_runtime(
             let mut bytes = [0u8; 24];
             rand::rng().fill_bytes(&mut bytes);
             shared_seerr = hex::encode(bytes);
-            let _ = settings_store.update(&json!({ "gateway": { "seerr_key": &shared_seerr } }));
+            settings_store
+                .update(&json!({ "gateway": { "seerr_key": &shared_seerr } }))
+                .map_err(|e| format!("failed to persist generated Seerr caller key: {e}"))?;
         }
     }
     if !shared_seerr.is_empty() && shared_seerr.len() < 32 {
@@ -640,7 +642,14 @@ pub fn load_gateway_runtime(
     } else {
         find_default_policy_path()
     };
+    let rules_path = if let Some(s) = env_nonempty(env, "RELAYARR_RULES_FILE") {
+        check_clean_abs_path(s)?
+    } else {
+        state_dir.join("rules.json")
+    };
     let mut state_paths = Vec::new();
+    state_paths.push(settings_path.clone());
+    state_paths.push(rules_path.clone());
     if let Some(ref r) = radarr {
         state_paths.push(r.state_path.clone());
     }
@@ -650,7 +659,11 @@ pub fn load_gateway_runtime(
     let mut protected_ids = HashSet::new();
     protected_ids.insert(file_identity(&policy_path)?);
     for (k, v) in env {
-        if k.ends_with("_KEY_FILE") && !v.is_empty() {
+        if v.is_empty() {
+            continue;
+        }
+        if k.ends_with("_KEY_FILE") || k.ends_with("_SECRET_FILE") || k.ends_with("_PASSWORD_FILE")
+        {
             protected_ids.insert(file_identity(&check_clean_abs_path(v)?)?);
         }
     }
@@ -663,11 +676,6 @@ pub fn load_gateway_runtime(
     }
     load_policy(&policy_path)?;
 
-    let rules_path = if let Some(s) = env_nonempty(env, "RELAYARR_RULES_FILE") {
-        PathBuf::from(s)
-    } else {
-        state_dir.join("rules.json")
-    };
     let rules_store = existing_rules.unwrap_or_else(|| Arc::new(RulesStore::open(&rules_path)));
 
     let mut caller_fps = HashMap::new();

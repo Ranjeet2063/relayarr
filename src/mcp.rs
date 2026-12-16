@@ -2,7 +2,6 @@
 //!
 //! Talks strictly to the gateway Admin HTTP API — no direct DB/state access.
 
-use std::fs;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -17,23 +16,21 @@ use serde_json::{json, Map, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use crate::metadata::build_http_client;
-use crate::util::ct_eq_str;
+use crate::util::{ct_eq_str, load_secret_file};
 use crate::version::VERSION;
 
 #[derive(Clone)]
 pub struct McpClient {
     pub base_url: String,
     pub admin_key: String,
-    pub public_base_url: String,
     http: Client,
 }
 
 impl McpClient {
-    pub fn new(base_url: String, admin_key: String, public_base_url: String) -> Self {
+    pub fn new(base_url: String, admin_key: String) -> Self {
         Self {
             base_url: base_url.trim_end_matches('/').to_string(),
             admin_key,
-            public_base_url: public_base_url.trim_end_matches('/').to_string(),
             http: build_http_client(30.0),
         }
     }
@@ -133,7 +130,7 @@ pub fn tools_list() -> Vec<Value> {
             "limit": {"type": "integer", "default": 100}
         }), &[], true, false),
         tool_def("relayarr_settings_get", "Get masked effective settings: service URLs/keys (fingerprints only), SMTP, runtime, roots, profiles, admin/OIDC summary.", json!({}), &[], true, false),
-        tool_def("relayarr_settings_save", "Save a settings patch (live hot-reloaded immediately). Null clears a field, omitted keeps it, empty string keeps secrets.", json!({
+        tool_def("relayarr_settings_save", "Save a settings patch (live hot-reloaded immediately). Null clears a field, omitted keeps it, and an empty string keeps secrets and notification URLs.", json!({
             "patch": {"type": "object"}
         }), &["patch"], false, false),
         tool_def("relayarr_settings_test", "Test a service connection (radarr|sonarr|tautulli|seerr|tmdb) without saving.", json!({
@@ -181,7 +178,7 @@ pub fn tools_list() -> Vec<Value> {
             "q": {"type": "string"}
         }), &["q"], true, false),
         tool_def("relayarr_notify_test", "Send a test notification using the currently running configuration.", json!({}), &[], false, false),
-        tool_def("relayarr_change_password", "Change the admin password (verified against the current one).", json!({
+        tool_def("relayarr_change_password", "Set or change the admin password. When a local password exists, current_password must match it. When none is set, any authenticated full admin may set the first one and current_password is ignored.", json!({
             "current_password": {"type": "string"},
             "new_password": {"type": "string"}
         }), &["current_password", "new_password"], false, true),
@@ -470,13 +467,7 @@ async fn http_mcp_post(
     let Some(valid_token) = client.verify_bearer(bearer).await else {
         return (
             StatusCode::UNAUTHORIZED,
-            [(
-                http::header::WWW_AUTHENTICATE,
-                format!(
-                    "Bearer resource_metadata=\"{}/.well-known/oauth-protected-resource\"",
-                    client.public_base_url
-                ),
-            )],
+            [(http::header::WWW_AUTHENTICATE, "Bearer")],
             Json(json!({ "error": "unauthorized" })),
         )
             .into_response();
@@ -494,44 +485,32 @@ async fn http_mcp_post(
     }
 }
 
-async fn http_oauth_meta(State(client): State<Arc<McpClient>>) -> Json<Value> {
-    Json(json!({
-        "resource": client.public_base_url,
-        "authorization_servers": [client.public_base_url],
-        "bearer_methods_supported": ["header"],
-    }))
-}
-
 async fn http_healthz() -> Json<Value> {
     Json(json!({ "status": "ok" }))
 }
 
-fn admin_key_from_env() -> String {
-    if let Ok(k) = std::env::var("RELAYARR_ADMIN_KEY") {
-        if !k.trim().is_empty() {
-            return k.trim().to_string();
-        }
+pub(crate) fn admin_key_from_sources(key: Option<&str>, key_file: Option<&str>) -> Result<String, String> {
+    if let Some(k) = key.map(str::trim).filter(|s| !s.is_empty()) {
+        return Ok(k.to_string());
     }
-    if let Ok(kf) = std::env::var("RELAYARR_ADMIN_KEY_FILE") {
-        if !kf.trim().is_empty() {
-            if let Ok(text) = fs::read_to_string(kf.trim()) {
-                return text.trim().to_string();
-            }
-        }
+    if let Some(kf) = key_file.map(str::trim).filter(|s| !s.is_empty()) {
+        return Ok(load_secret_file(kf)?.0);
     }
-    String::new()
+    Err("RELAYARR_ADMIN_KEY or RELAYARR_ADMIN_KEY_FILE is required".to_string())
+}
+
+fn admin_key_from_env() -> Result<String, String> {
+    admin_key_from_sources(
+        std::env::var("RELAYARR_ADMIN_KEY").ok().as_deref(),
+        std::env::var("RELAYARR_ADMIN_KEY_FILE").ok().as_deref(),
+    )
 }
 
 pub async fn run_mcp() -> Result<(), String> {
     let base_url = std::env::var("RELAYARR_ADMIN_BASE_URL")
         .unwrap_or_else(|_| "https://relayarr.example.com".to_string());
-    let admin_key = admin_key_from_env();
-    if admin_key.is_empty() {
-        return Err("RELAYARR_ADMIN_KEY or RELAYARR_ADMIN_KEY_FILE is required".to_string());
-    }
-    let public_base = std::env::var("RELAYARR_PUBLIC_BASE_URL")
-        .unwrap_or_else(|_| "https://relayarr.example.com".to_string());
-    let client = Arc::new(McpClient::new(base_url, admin_key, public_base));
+    let admin_key = admin_key_from_env()?;
+    let client = Arc::new(McpClient::new(base_url, admin_key));
     let transport = std::env::var("MCP_TRANSPORT").unwrap_or_else(|_| "stdio".to_string());
 
     if transport == "streamable-http" {
@@ -545,7 +524,6 @@ pub async fn run_mcp() -> Result<(), String> {
             .map_err(|_| "Invalid MCP_HOST:MCP_PORT".to_string())?;
         let app = Router::new()
             .route("/mcp", post(http_mcp_post))
-            .route("/.well-known/oauth-protected-resource", get(http_oauth_meta))
             .route("/healthz", get(http_healthz))
             .with_state(client);
         let listener = tokio::net::TcpListener::bind(addr)

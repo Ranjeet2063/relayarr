@@ -354,12 +354,12 @@ export function AuthSettingsSection({ view, onSaved }: { view: any; onSaved: () 
                 )}
               </div>
               <p className="text-xs text-muted-foreground">
-                {admin.password_set ? "Fallback login alongside OIDC. Changing signs out other sessions." : "No local password configured."}
+                {admin.password_set ? "Fallback login alongside OIDC. Changing signs out other sessions." : "No local password yet. Any signed-in full admin can set the first one."}
               </p>
             </div>
           </div>
           <Button type="button" variant="outline" size="sm" onClick={() => setPwOpen(true)}>
-            <KeyRound className="size-3.5" /> Change password
+            <KeyRound className="size-3.5" /> {admin.password_set ? "Change password" : "Set password"}
           </Button>
         </CardContent>
       </Card>
@@ -368,21 +368,27 @@ export function AuthSettingsSection({ view, onSaved }: { view: any; onSaved: () 
       <Dialog open={pwOpen} onOpenChange={setPwOpen}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>Change admin password</DialogTitle>
-            <DialogDescription>Applies immediately and signs out other sessions.</DialogDescription>
+            <DialogTitle>{admin.password_set ? "Change admin password" : "Set admin password"}</DialogTitle>
+            <DialogDescription>
+              {admin.password_set
+                ? "Applies immediately and signs out other sessions."
+                : "No local password is set, so the current password is not checked. Applies immediately."}
+            </DialogDescription>
           </DialogHeader>
           <form onSubmit={submitPassword} className="flex flex-col gap-3">
-            <Field>
-              <FieldLabel htmlFor="pw-current">Current password</FieldLabel>
-              <Input
-                id="pw-current"
-                type="password"
-                autoComplete="current-password"
-                value={pw.current}
-                onChange={(e) => setPw({ ...pw, current: e.target.value })}
-                required
-              />
-            </Field>
+            {admin.password_set && (
+              <Field>
+                <FieldLabel htmlFor="pw-current">Current password</FieldLabel>
+                <Input
+                  id="pw-current"
+                  type="password"
+                  autoComplete="current-password"
+                  value={pw.current}
+                  onChange={(e) => setPw({ ...pw, current: e.target.value })}
+                  required
+                />
+              </Field>
+            )}
             <Field>
               <FieldLabel htmlFor="pw-next">New password</FieldLabel>
               <Input
@@ -409,7 +415,7 @@ export function AuthSettingsSection({ view, onSaved }: { view: any; onSaved: () 
             <DialogFooter className="pt-1">
               <Button type="button" variant="outline" size="sm" onClick={() => setPwOpen(false)}>Cancel</Button>
               <Button type="submit" size="sm" disabled={savingPw || !pw.next || pwMismatch}>
-                {savingPw && <Loader2 className="size-3.5 animate-spin" />} Update password
+                {savingPw && <Loader2 className="size-3.5 animate-spin" />} {admin.password_set ? "Update password" : "Set password"}
               </Button>
             </DialogFooter>
           </form>

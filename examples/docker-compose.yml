@@ -7,6 +7,10 @@
 #   Run Relayarr on your internal *arr host (NOT on your Seerr DMZ host).
 #   Never attach Seerr to your *arr Docker network — allow Seerr to reach ONLY
 #   Relayarr (:8787 or :443 via reverse proxy) across your firewall.
+#
+# Image: `latest` tracks the current published release. For a reproducible
+# deploy, pin a version tag (ghcr.io/yodie98/relayarr:v0.2.2) or a digest.
+# examples/docker-compose.operator.yml requires RELAYARR_IMAGE to be a digest.
 
 services:
   relayarr:

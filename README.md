@@ -35,7 +35,7 @@
 
 - **Credential Isolation** — Seerr only receives a dedicated Relayarr caller key. Your real Radarr, Sonarr, Tautulli, and TMDB API keys never leave Relayarr.
 - **Strict Seerr-Only API Firewall** — Only the exact endpoints Seerr actually uses are permitted. Everything else (host config, indexers, download clients, arbitrary commands, filesystem browsers, backup endpoints) is **permanently blocked (`403`/`405`) with no override**.
-- **Destructive Actions Blocked by Default** — `DELETE /movie/{id}`, `DELETE /series/{id}`, and tag creation/editing default **off**. Toggle any Seerr capability live per service, and get instant alerts (Discord, Ntfy, Webhook, or SMTP) whenever a blocked call is attempted — complete with the resolved movie/series title and poster.
+- **Destructive Actions Blocked by Default** — `DELETE /movie/{id}`, `DELETE /series/{id}`, and tag creation/editing default **off**. Toggle any Seerr capability live per service, and get instant alerts (Discord, Ntfy, Webhook, or SMTP) whenever a blocked call is attempted. The alert names the route, method, status, and caller. The dashboard resolves the movie or series title and poster.
 - **Root-Folder Pinning & Payload Validation** — Every incoming add/update is checked against your explicit root-folder allowlist and validated before forwarding to Radarr or Sonarr.
 - **Smart 4K Quality Upgrades (Radarr & Sonarr)** — Auto-approve requests in Seerr while automatically upgrading qualifying movies and series (IMDb & TMDB ratings/votes, favorite directors, cast, studios, genres, release age, networks, or `keep_default` exclusions) without running a second `*arr` instance, mounting media, or forking Seerr.
 - **Zero-Trust Ready** — Runs read-only as non-root `uid 10001` with `cap_drop: ALL`, `no-new-privileges`, OIDC PKCE SSO (Pocket ID, Authentik, Keycloak, Google, Microsoft, Okta, Auth0, or generic OIDC), revocable scoped API keys, and an optional MCP server.
@@ -153,7 +153,7 @@ Relayarr's endpoint allowlists are audited directly against `seerr-team/seerr`. 
 | :--- | :--- | :--- | :--- |
 | **Radarr** (`/radarr/api/v3/*`) | Library & status reads (`GET`), Add movie (`POST /movie`), Update monitoring (`PUT /movie`), Movie search (`POST /command` `MoviesSearch`), Refresh queue (`RefreshMonitoredDownloads`) | Manage tags (`POST/PUT /tag`), Delete movies (`DELETE /movie/{id}`) | Host/security config, indexers, download clients, import lists, notifications, filesystem browser, arbitrary commands, bulk edits |
 | **Sonarr** (`/sonarr/api/v3/*`) | Library & status reads (`GET`), Add series (`POST /series`), Update monitoring (`PUT /series`), Monitor episodes (`PUT /episode/monitor`), Episode search (`MissingEpisodeSearch`, `EpisodeSearch`), Refresh queue (`RefreshMonitoredDownloads`) | Manage tags (`POST/PUT /tag`), Delete series (`DELETE /series/{id}`) | Host/security config, indexers, download clients, import lists, notifications, filesystem browser, arbitrary commands, bulk edits |
-| **Tautulli** *(optional)* (`/tautulli/api/v2`) | Server info (`get_tautulli_info`), Item play stats (`get_item_watch_time_stats`), User watch stats (`get_item_user_stats`), Watch history (`get_history`) | — | All write/admin/delete/notification/settings commands (`403`/`405`) |
+| **Tautulli** *(optional)* (`/tautulli/api/v2`) | Server info (`get_tautulli_info`), Item play stats (`get_item_watch_time_stats`), Per-item user stats (`get_item_user_stats`), User watch-time stats (`get_user_watch_time_stats`), Watch history (`get_history`) | — | All write/admin/delete/notification/settings commands (`403`/`405`) |
 
 ---
 
@@ -198,7 +198,8 @@ Key hardening invariants:
 - **OIDC access control:** When enabling OIDC SSO, always set **Allowed users** (`RELAYARR_OIDC_ALLOWED_USERS`) or **Allowed groups** (`RELAYARR_OIDC_ALLOWED_GROUPS`) unless your IdP itself restricts which users can sign into the Relayarr client (for example, a dedicated Pocket ID or Authentik app binding). Never point a shared/public IdP (Google, Microsoft, Auth0, Okta) at an exposed Admin UI without an allowlist — see [`SECURITY.md`](SECURITY.md#oidc-access-control-trust-model).
 - **Reverse-proxy rate limiting:** Set `RELAYARR_TRUST_PROXY=true` only when Relayarr sits behind a trusted reverse proxy so password login rate limiting honors `X-Forwarded-For` without allowing direct-LAN spoofing.
 - **State permissions:** persistent SQLite/JSON state (`radarr.db`, `sonarr.db`, `audit.db`, `settings.json`, `rules.json`, `api-keys.json`) is written `0600`/`0700` under `/var/lib/relayarr`.
-- **Unauthenticated surface:** only `/healthz` (`{"status":"ready"}`, no version/metadata leakage) and the login page are accessible without authentication.
+- **Image pin:** the quickstart and hardened examples use `ghcr.io/yodie98/relayarr:latest` so they track the current published release. Pin a version tag (`ghcr.io/yodie98/relayarr:v0.2.2`) or an image digest for a reproducible deploy. [`examples/docker-compose.operator.yml`](examples/docker-compose.operator.yml) refuses to start unless `RELAYARR_IMAGE` is an exact digest.
+- **Unauthenticated surface:** `/healthz` (`{"status":"ready"}`, no version or metadata), the admin UI assets (the SPA, including the login page), and the auth endpoints `GET /admin/api/auth/session`, `POST /admin/api/auth/login`, `POST /admin/api/auth/logout`, and `POST /admin/api/auth/setup`. Setup accepts a password only while first-run setup is still open; after that it returns 403. Every other admin route requires a session, OIDC token, admin key, or API key. Radarr, Sonarr, and Tautulli require their caller keys.
 
 <details>
 <summary><strong>Environment variables reference</strong></summary>
@@ -209,15 +210,24 @@ Key hardening invariants:
 | `RELAYARR_ADMIN_PASSWORD` / `RELAYARR_ADMIN_PASSWORD_HASH` | Optional | Pre-seed the admin password (otherwise created in the browser on first boot). |
 | `RELAYARR_SEERR_KEY` / `RELAYARR_SEERR_KEY_FILE` | Optional | Pre-seed the 32+ char shared Seerr caller key (otherwise auto-generated on first boot). |
 | `RELAY_BIND` / `RELAY_PORT` | No | Bind host and port (default `127.0.0.1` / `8787`; set `RELAY_BIND=0.0.0.0` inside Docker). |
-| `RELAYARR_PUBLIC_BASE_URL` | Optional | Public HTTPS base URL (e.g. `https://relayarr.example.com`) for OIDC redirects & MCP OAuth metadata. |
+| `RELAYARR_ADMIN_KEY` / `RELAYARR_ADMIN_KEY_FILE` | Optional | Full admin credential. A key file must be absolute, not a symlink, mode `0600`, owned by the process user, and a single link. |
+| `RELAYARR_ADMIN_SECRET_FILE` | Optional | Session-secret file with the same constraints. When unset, the session secret is derived from the admin key or password hash. |
+| `RELAYARR_FORWARDAUTH_SECRET_FILE` | Optional | Shared secret for reverse-proxy forward auth (`X-Relayarr-Forwardauth` plus `Remote-User` or `X-Forwarded-User`). |
+| `RELAYARR_SETTINGS_FILE` | Default `$RELAYARR_STATE_DIR/settings.json` | Absolute, non-symlink path for settings. Must not alias rules, policy, journals, or secret files. |
+| `RELAYARR_RULES_FILE` | Default `$RELAYARR_STATE_DIR/rules.json` | Absolute, non-symlink path for upgrade rules, with the same isolation rule. |
+| `RELAYARR_UI_DIR` | Optional | Directory that contains the built admin UI (`index.html`). |
 | `RADARR_URL`, `RADARR_KEY_FILE`, `RADARR_ROOT_FOLDERS` | Optional* | Pre-seed Radarr upstream URL, backend API key file, and JSON array of allowed root folders. |
+| `RADARR_CALLER_KEY_FILE`, `SONARR_CALLER_KEY_FILE`, `TAUTULLI_CALLER_KEY_FILE` | Optional | Per-service caller keys. When unset, those services share the generated Seerr caller key. |
+| `RADARR_STATE_FILE` / `SONARR_STATE_FILE` | Default under the state dir | Absolute path overrides for the Radarr and Sonarr journal databases. |
 | `RADARR_POLICY_FILE` | Default `/app/config/policy.json` | Optional TMDB ID allowlist (`{"version":"...", "approved_4k_tmdb_ids":[...]}`) checked by the `In approved snapshot` rule condition. The baked-in image file is a 3-title demo (`13377`, `27205`, `533535`); mount your own file to use that condition in production. |
 | `SONARR_URL`, `SONARR_KEY_FILE`, `SONARR_ROOT_FOLDERS` | Optional* | Pre-seed Sonarr upstream URL, backend API key file, and JSON array of allowed root folders. |
 | `TAUTULLI_URL`, `TAUTULLI_KEY_FILE` | Optional | Pre-seed optional Tautulli upstream URL and backend API key file. |
-| `TMDB_KEY_FILE` | Optional* | Pre-seed TMDB v3 read-only API key file. |
-| `RELAYARR_OIDC_ISSUER`, `RELAYARR_OIDC_CLIENT_ID`, `RELAYARR_OIDC_AUDIENCE` | Optional | Pre-seed OIDC PKCE SSO (also configurable live in **Settings → Admin → Auth & OIDC**). |
+| `TMDB_KEY_FILE` / `TMDB_API_KEY` | Optional* | Pre-seed the TMDB v3 read-only API key. Prefer the file. |
+| `RELAYARR_OIDC_ISSUER`, `RELAYARR_OIDC_CLIENT_ID`, `RELAYARR_OIDC_AUDIENCE`, `RELAYARR_OIDC_PROVIDER` | Optional | Pre-seed OIDC PKCE SSO (also configurable live in **Settings → Admin → Auth & OIDC**). The redirect URI is the browser origin plus `/admin/ui/`, not a separate base-URL variable. |
 | `RELAYARR_OIDC_ALLOWED_USERS`, `RELAYARR_OIDC_ALLOWED_GROUPS` | Recommended w/ OIDC | Comma-separated emails/usernames/subs or groups allowed to sign in via OIDC. |
+| `RELAYARR_SMTP_HOST`, `RELAYARR_SMTP_PORT`, `RELAYARR_SMTP_USERNAME`, `RELAYARR_SMTP_PASSWORD` / `RELAYARR_SMTP_PASSWORD_FILE`, `RELAYARR_SMTP_FROM`, `RELAYARR_SMTP_TO`, `RELAYARR_SMTP_STARTTLS` | Optional | SMTP alert fallback used only when notifications have not been saved in the UI. |
 | `RELAYARR_TRUST_PROXY` | Optional | Set `true` only behind a trusted reverse proxy to read `X-Forwarded-For` for login rate limiting. |
+| `MCP_TRANSPORT`, `MCP_HOST`, `MCP_PORT`, `RELAYARR_ADMIN_BASE_URL` | MCP sidecar | `stdio` (default) or `streamable-http`, the HTTP bind (default `0.0.0.0:8788`), and the gateway URL the sidecar calls. HTTP MCP uses a static Bearer token, not OAuth. |
 
 *\*All service URLs, API keys, root folders, OIDC settings, and notifications can be configured directly in the Admin UI — no `.env` file required.*
 
@@ -227,7 +237,7 @@ Key hardening invariants:
 
 ## MCP Server (AI Assistants)
 
-Relayarr ships with a built-in Model Context Protocol server (`relayarr mcp`) supporting both **local stdio** and **Streamable HTTP** (`Bearer` scoped API key or OAuth). Manage upgrade rules, inspect blocked requests, run dry-run rule previews, and audit settings directly from Claude, Cursor, or any MCP-compatible client.
+Relayarr ships with a built-in Model Context Protocol server (`relayarr mcp`) supporting both **local stdio** and **Streamable HTTP** (a static `Bearer` admin or API key). Manage upgrade rules, inspect blocked requests, run dry-run rule previews, and audit settings directly from Claude, Cursor, or any MCP-compatible client.
 
 Create a scoped API key under **Settings → Admin → API** or click **MCP Server** from the user menu. Full setup instructions live in [`docs/mcp.md`](docs/mcp.md).
 

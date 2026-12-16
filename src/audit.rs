@@ -173,6 +173,9 @@ pub struct AuditMeta {
     pub upgraded: Option<bool>,
 }
 
+/// Upper bound for `OFFSET` so a `usize` that does not fit in `i64` cannot wrap negative.
+pub const MAX_AUDIT_OFFSET: usize = 1_000_000;
+
 #[derive(Debug, Default, Clone)]
 pub struct AuditQuery {
     pub kind: Option<String>,
@@ -364,7 +367,7 @@ impl AuditLog {
 
     pub fn query(&self, q: &AuditQuery) -> Vec<Value> {
         let limit = q.limit.clamp(1, 500) as i64;
-        let offset = q.offset as i64;
+        let offset = i64::try_from(q.offset.min(MAX_AUDIT_OFFSET)).unwrap_or(MAX_AUDIT_OFFSET as i64);
         let mut clauses: Vec<String> = Vec::new();
         let mut params: Vec<SqlValue> = Vec::new();
 

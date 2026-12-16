@@ -23,10 +23,10 @@ use crate::auth::{
     derive_session_secret, hash_password, make_session_token, verify_password, verify_session_token,
 };
 use crate::journal::{Journal, JournalError};
-use crate::mcp::{handle_rpc, tools_list, McpClient};
+use crate::mcp::{admin_key_from_sources, handle_rpc, tools_list, McpClient};
 use crate::policy::load_policy;
 use crate::rules::{evaluate, radarr_context, sonarr_context, validate_rule, RulesStore};
-use crate::runtime::GatewayState;
+use crate::runtime::{load_gateway_runtime, GatewayState};
 use crate::settings_store::SettingsStore;
 use crate::util::{
     is_local_http_host, is_valid_canonical_posix_root, parse_json_strict, validate_service_url,
@@ -183,6 +183,30 @@ fn test_settings_store_fail_closed_and_secrets() {
         store.snapshot()["services"]["radarr"]["backend_key"].as_str(),
         Some("a".repeat(32).as_str())
     );
+    let seerr_key = "b".repeat(32);
+    let ntfy = "https://ntfy.example/relayarr";
+    store
+        .update(&json!({
+            "gateway": { "seerr_key": seerr_key },
+            "notifications": { "ntfy_url": ntfy, "ntfy_topic": "library" }
+        }))
+        .unwrap();
+    store
+        .update(&json!({
+            "gateway": { "seerr_key": "" },
+            "notifications": { "ntfy_url": "  " }
+        }))
+        .unwrap();
+    assert_eq!(store.snapshot()["gateway"]["seerr_key"].as_str(), Some(seerr_key.as_str()));
+    assert_eq!(store.snapshot()["notifications"]["ntfy_url"].as_str(), Some(ntfy));
+    store
+        .update(&json!({
+            "gateway": { "seerr_key": null },
+            "notifications": { "ntfy_url": null }
+        }))
+        .unwrap();
+    assert_eq!(store.snapshot()["gateway"]["seerr_key"].as_str(), Some(""));
+    assert_eq!(store.snapshot()["notifications"]["ntfy_url"].as_str(), Some(""));
     // Corrupt live file recovers from .bak
     fs::write(&p, "{corrupt json").unwrap();
     let recovered = SettingsStore::open(&p).unwrap();
@@ -306,6 +330,12 @@ fn test_audit_and_journal_and_api_keys() {
     });
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["title"], json!("Fight Club"));
+    let wrapped = audit.query(&AuditQuery {
+        limit: 10,
+        offset: usize::MAX,
+        ..Default::default()
+    });
+    assert!(wrapped.is_empty(), "a huge offset must not wrap into a negative OFFSET");
     assert_eq!(
         humanize_reason("denied", "/api/v3/movie/{id}", "DELETE", "radarr", "DELETE blocked on movie #42 (status 403)", 403),
         "Blocked DELETE /api/v3/movie/{id} (movie #42) by gateway policy (403)"
@@ -780,11 +810,7 @@ async fn test_end_to_end_gateway_admin_adapters_and_mcp() {
     tokio::spawn(async move {
         let _ = axum::serve(gw_listener, gw_router).await;
     });
-    let mcp_client = McpClient::new(
-        format!("http://{gw_addr}"),
-        admin_key.clone(),
-        "https://relayarr.example.com".into(),
-    );
+    let mcp_client = McpClient::new(format!("http://{gw_addr}"), admin_key.clone());
     let init_resp = handle_rpc(&mcp_client, &json!({"jsonrpc":"2.0","id":1,"method":"initialize"}), None)
         .await
         .unwrap();
@@ -1014,4 +1040,159 @@ async fn test_first_run_setup_login_rate_limit_and_password_change() {
         limited.headers().get(http::header::RETRY_AFTER).unwrap().to_str().unwrap(),
         "600"
     );
+}
+
+#[test]
+fn test_rules_path_is_clean_and_isolated() {
+    let dir = TempDir::new().unwrap();
+    let policy = repo_policy_path().to_string_lossy().to_string();
+    let mut env = HashMap::new();
+    env.insert("RELAYARR_STATE_DIR".into(), dir.path().to_string_lossy().to_string());
+    env.insert("RADARR_POLICY_FILE".into(), policy);
+    env.insert("RELAYARR_RULES_FILE".into(), "rules.json".into());
+    let err = match load_gateway_runtime(&env, None, None) {
+        Err(e) => e,
+        Ok(_) => panic!("relative rules path should be rejected"),
+    };
+    assert!(err.contains("Absolute"), "{err}");
+
+    let settings = dir.path().join("settings.json");
+    env.insert("RELAYARR_RULES_FILE".into(), settings.to_string_lossy().to_string());
+    let err = match load_gateway_runtime(&env, None, None) {
+        Err(e) => e,
+        Ok(_) => panic!("rules path aliasing settings should be rejected"),
+    };
+    assert!(err.contains("isolated"), "{err}");
+
+    let link = dir.path().join("rules-link.json");
+    std::os::unix::fs::symlink(&settings, &link).unwrap();
+    env.insert("RELAYARR_RULES_FILE".into(), link.to_string_lossy().to_string());
+    let err = match load_gateway_runtime(&env, None, None) {
+        Err(e) => e,
+        Ok(_) => panic!("symlinked rules path should be rejected"),
+    };
+    assert!(err.contains("symlink") || err.contains("Absolute"), "{err}");
+}
+
+#[test]
+fn test_generated_seerr_key_must_persist() {
+    let dir = TempDir::new().unwrap();
+    let mut env = HashMap::new();
+    env.insert("RELAYARR_STATE_DIR".into(), dir.path().to_string_lossy().to_string());
+    env.insert("RADARR_POLICY_FILE".into(), repo_policy_path().to_string_lossy().to_string());
+    let rt = load_gateway_runtime(&env, None, None).unwrap();
+    let saved = fs::read_to_string(dir.path().join("settings.json")).unwrap();
+    assert!(saved.contains(&rt.seerr_key));
+    assert!(rt.seerr_key.len() >= 32);
+
+    // /proc rejects creating a regular file, including for root, and the
+    // startup chmod of the parent cannot undo that.
+    env.insert(
+        "RELAYARR_SETTINGS_FILE".into(),
+        "/proc/1/relayarr-settings.json".into(),
+    );
+    let err = match load_gateway_runtime(&env, None, None) {
+        Err(e) => e,
+        Ok(_) => panic!("unpersisted Seerr key should fail startup"),
+    };
+    assert!(err.contains("persist generated Seerr caller key"), "{err}");
+    let saved = fs::read_to_string(dir.path().join("settings.json")).unwrap();
+    assert!(saved.contains(&rt.seerr_key));
+}
+
+#[test]
+fn test_mcp_admin_key_file_uses_secret_checks() {
+    let dir = TempDir::new().unwrap();
+    let key = "K".repeat(40);
+    let path = write_secret(&dir, "admin-key", &key);
+    assert_eq!(admin_key_from_sources(None, Some(&path)).unwrap(), key);
+    assert_eq!(
+        admin_key_from_sources(Some("inline-admin-key-value-32chars!!"), Some(&path)).unwrap(),
+        "inline-admin-key-value-32chars!!"
+    );
+
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    let err = admin_key_from_sources(None, Some(&path)).unwrap_err();
+    assert!(err.contains("permissions"), "{err}");
+    assert!(admin_key_from_sources(None, None).is_err());
+}
+
+#[tokio::test]
+async fn test_initial_password_and_audit_offset() {
+    let dir = TempDir::new().unwrap();
+    let admin_key = "A".repeat(40);
+    let mut env = HashMap::new();
+    env.insert("RELAYARR_STATE_DIR".into(), dir.path().to_string_lossy().to_string());
+    env.insert("RADARR_POLICY_FILE".into(), repo_policy_path().to_string_lossy().to_string());
+    env.insert("RELAYARR_ADMIN_KEY_FILE".into(), write_secret(&dir, "admin", &admin_key));
+    let state = Arc::new(GatewayState::new(env).expect("admin-key gateway"));
+    let app = build_router(Arc::clone(&state));
+
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/admin/api/settings/password")
+                .header("X-Relayarr-Admin-Key", &admin_key)
+                .body(Body::from(r#"{"current_password":"","new_password":"first-password-123"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/admin/api/auth/login")
+                .body(Body::from(r#"{"password":"first-password-123"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/admin/api/settings/password")
+                .header("X-Relayarr-Admin-Key", &admin_key)
+                .body(Body::from(r#"{"current_password":"","new_password":"second-password-456"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+    for raw in ["-1", "1000001", "99999999999999999999"] {
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/admin/api/audit?offset={raw}"))
+                    .header("X-Relayarr-Admin-Key", &admin_key)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "offset {raw}");
+    }
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/admin/api/audit?offset=0")
+                .header("X-Relayarr-Admin-Key", &admin_key)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
 }

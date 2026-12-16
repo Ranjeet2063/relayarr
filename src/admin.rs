@@ -975,11 +975,12 @@ async fn ep_status(
         "version": VERSION,
         "revision": get_revision(),
         "configured_services": {
-            "radarr": rt.radarr.is_some(),
-            "sonarr": rt.sonarr.is_some(),
+            "radarr": active.radarr.is_some(),
+            "sonarr": active.sonarr.is_some(),
             "tautulli": rt.tautulli.is_some(),
             "tmdb": !rt.tmdb_key.is_empty(),
         },
+        "radarr_missing_tmdb": rt.radarr.is_some() && active.radarr.is_none(),
         "counts": counts,
         "rules_count": rules_count,
         "rules_load_error": rt.rules_store.load_error(),
@@ -1170,6 +1171,15 @@ async fn ep_setup_check(
 
     let mut checks: Vec<Value> = Vec::new();
     if let Some(ref r) = rt.radarr {
+        if rt.tmdb_key.is_empty() {
+            checks.push(json!({
+                "name": "radarr tmdb dependency",
+                "ok": false,
+                "detail": "Radarr proxy is disabled until a TMDB API key is configured",
+                "group": "radarr",
+                "section": "tmdb",
+            }));
+        }
         checks.extend(
             probe_service(
                 "radarr",
@@ -2757,9 +2767,20 @@ async fn ep_settings_put(
     {
         return json_err(StatusCode::BAD_REQUEST, "admin.session_epoch is managed internally");
     }
+    let prev_snapshot = rt.settings_store.snapshot();
     if let Err(e) = rt.settings_store.update(&val) {
         return json_err(StatusCode::BAD_REQUEST, &e.chars().take(300).collect::<String>());
     }
+    let next = match state.hot_reload() {
+        Ok(next) => next,
+        Err(e) => {
+            let _ = rt.settings_store.restore(prev_snapshot);
+            return json_err(
+                StatusCode::BAD_REQUEST,
+                &format!("Settings rejected on reload: {}", e.chars().take(250).collect::<String>()),
+            );
+        }
+    };
     if let Some(ref audit) = rt.audit {
         audit.record(
             "admin-settings",
@@ -2772,18 +2793,12 @@ async fn ep_settings_put(
             AuditMeta::default(),
         );
     }
-    let (reloaded, view_rt) = match state.hot_reload() {
-        Ok(next) => (true, Arc::clone(&next.runtime)),
-        Err(_) => (false, Arc::clone(rt)),
-    };
-    let mut view = build_settings_view(&view_rt, &headers, &uri).await;
-    if reloaded {
-        view["restart_pending"] = Value::Bool(false);
-    }
+    let mut view = build_settings_view(&next.runtime, &headers, &uri).await;
+    view["restart_pending"] = Value::Bool(false);
     Json(json!({
         "ok": true,
-        "restart_required": !reloaded,
-        "reloaded": reloaded,
+        "restart_required": false,
+        "reloaded": true,
         "settings": view,
     }))
     .into_response()
@@ -3661,20 +3676,42 @@ async fn ep_system_restart(
         Ok(x) => x,
         Err(r) => return r,
     };
-    if let Some(ref audit) = rt.audit {
-        audit.record(
-            "admin-restart",
-            "/admin/api/system/restart",
-            "POST",
-            &principal,
-            "",
-            "gateway runtime reloaded",
-            200,
-            AuditMeta::default(),
-        );
+    match state.hot_reload() {
+        Ok(_) => {
+            if let Some(ref audit) = rt.audit {
+                audit.record(
+                    "admin-restart",
+                    "/admin/api/system/restart",
+                    "POST",
+                    &principal,
+                    "",
+                    "gateway runtime reloaded",
+                    200,
+                    AuditMeta::default(),
+                );
+            }
+            Json(json!({ "ok": true, "reloaded": true, "restarting": false })).into_response()
+        }
+        Err(e) => {
+            if let Some(ref audit) = rt.audit {
+                audit.record(
+                    "admin-restart",
+                    "/admin/api/system/restart",
+                    "POST",
+                    &principal,
+                    "",
+                    &format!("gateway runtime reload failed: {e}"),
+                    500,
+                    AuditMeta::default(),
+                );
+            }
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "ok": false, "reloaded": false, "error": e })),
+            )
+                .into_response()
+        }
     }
-    let _ = state.hot_reload();
-    Json(json!({ "ok": true, "reloaded": true, "restarting": true })).into_response()
 }
 
 // ---------------- SPA UI static file serving ----------------

@@ -904,6 +904,14 @@ impl SettingsStore {
         Ok(new)
     }
 
+    pub fn restore(&self, previous: Value) -> Result<(), String> {
+        let mut guard = self.data.write().unwrap();
+        let serialized = serde_json::to_string_pretty(&previous).map_err(|e| e.to_string())?;
+        atomic_write_0600(&self.path, &serialized, true).map_err(|e| e.to_string())?;
+        *guard = previous;
+        Ok(())
+    }
+
     pub fn public_view(&self, effective: &Value, admin_effective: Option<Value>) -> Value {
         let data = self.data.read().unwrap();
         let mut services = Map::new();

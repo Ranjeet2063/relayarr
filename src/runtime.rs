@@ -435,6 +435,9 @@ pub fn load_gateway_runtime(
             let _ = settings_store.update(&json!({ "gateway": { "seerr_key": &shared_seerr } }));
         }
     }
+    if !shared_seerr.is_empty() && shared_seerr.len() < 32 {
+        return Err("Shared Seerr caller key must be at least 32 characters".to_string());
+    }
 
     let svc_caller = |svc: &str, env_file: &str| -> Result<String, String> {
         if let Some(k) = ov(svc, "caller_key") {
@@ -485,6 +488,9 @@ pub fn load_gateway_runtime(
     } else {
         return Err("TMDB_KEY_FILE required".to_string());
     };
+    if !tmdb_key.is_empty() && tmdb_key.len() < 8 {
+        return Err("TMDB API key must be at least 8 characters".to_string());
+    }
 
     // Radarr
     let radarr_configured = ov("radarr", "url").is_some() || env_nonempty(env, "RADARR_URL").is_some();

@@ -91,12 +91,17 @@ flowchart LR
 
 | Port | Service | Exposure | Purpose |
 | :--- | :--- | :--- | :--- |
-| **`8787/tcp`** | `relayarr` data plane | `127.0.0.1:8787` in [`compose.yaml`](compose.yaml). A reverse proxy, or a host that deletes that `ports:` entry, reaches `relayarr-private:8787` on the Docker network. | Seerr proxy routes (`/radarr/*`, `/sonarr/*`, `/tautulli/*`) and `/healthz`. Admin paths return 404. |
+| **`8787/tcp`** | `relayarr` data plane | `127.0.0.1:8787` in [`compose.yaml`](compose.yaml). See below to publish it on the LAN or leave it for a reverse proxy. | Seerr proxy routes (`/radarr/*`, `/sonarr/*`, `/tautulli/*`) and `/healthz`. Admin paths return 404. |
 | **`8790/tcp`** | `relayarr` admin plane | `127.0.0.1:8790`. Never the Seerr DMZ. | `/`, `/admin/ui/`, and `/admin/api/*`. |
 | **`8788/tcp`** | `relayarr-mcp` | `127.0.0.1:8788`. Private LAN, VPN, or a reverse proxy only. | Streamable HTTP MCP (`POST /mcp`). Started with the stack. The sidecar calls the admin listener on `:8790`. Not used by Seerr. |
-| **`17878/tcp`** | Caddy forwarder | Loopback (`127.0.0.1`) inside the forwarder's network namespace | Internal proxy to Radarr with API-key log scrubbing. Not published on the host. |
-| **`18989/tcp`** | Caddy forwarder | Loopback (`127.0.0.1`) inside the forwarder's network namespace | Internal proxy to Sonarr with API-key log scrubbing. Not published on the host. |
-| **`18181/tcp`** | Caddy forwarder | Loopback (`127.0.0.1`) inside the forwarder's network namespace | Internal proxy to Tautulli with API-key log scrubbing. Not published on the host. |
+
+### How other machines reach it
+
+[`compose.yaml`](compose.yaml) starts Relayarr and MCP. Inside the container the gateway listens on `8787` and `8790`, and MCP listens on `8788`. The file publishes those three ports on `127.0.0.1` only. Pick one of these:
+
+1. **Ports on the host, no reverse proxy.** `docker compose up -d` is enough for a browser on the Docker host: `http://127.0.0.1:8790/admin/ui/`. To open the ports on the LAN, change `127.0.0.1:8787:8787` to `8787:8787`, and the same for `8790` and `8788`. The host then accepts connections on its LAN address. Allow Seerr to `8787` only.
+2. **One host port, reverse proxy on that machine.** Keep the `127.0.0.1` lines. Run Traefik, Caddy, Nginx Proxy Manager, or SWAG on the host so it can dial `127.0.0.1`. The proxy listens on `443`. Send `/radarr`, `/sonarr`, and `/tautulli` to `127.0.0.1:8787`, `/admin` to `127.0.0.1:8790`, and `/mcp` to `127.0.0.1:8788`.
+3. **Reverse proxy on the Docker network.** Delete the `ports:` blocks so Relayarr claims no host port. Put the proxy and Relayarr on the same Docker network. The proxy dials `http://relayarr:8787`, `http://relayarr:8790`, and `http://mcp:8788`, and the proxy owns `443` (or `8787`, if Seerr needs a separate port). Use this when the proxy already listens on `8787` or `8790`: a listener on every interface also occupies `127.0.0.1`.
 
 ### Recommended Firewall Rules (Default-Deny DMZ)
 
@@ -118,7 +123,7 @@ Apply these rules **in order** (specific allows above the final default-deny):
 
 > **Don't forget Plex (or Jellyfin/Emby) media permissions:** Plex doesn't offer scoped API keys — Seerr stores your server owner `X-Plex-Token` to scan libraries and sync users. Turning off **"Allow media deletion"** in Plex Settings → Library is good defense-in-depth, **but an admin token can flip it back on via `PUT /:/prefs?allowMediaDeletion=1`**. The real kernel-enforced safeguard is to **mount your media library read-only (`:ro`) into Plex** (Docker `:ro` bind mount or read-only NFS/SMB share) so Plex physically cannot delete files on disk even if its token is abused. *(Plex only needs write access to `/config` and `/transcode`; put DVR recordings on a separate writable mount if used.)*
 
-> **Direct IPs work — HTTPS is the cherry on top:** Relayarr accepts plaintext `http://` for loopback, RFC1918 private LANs (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), CGNAT/Tailscale (`100.64.0.0/10`), IPv6 ULA (`fc00::/7`), single-label Docker service names (`http://sonarr:8989/api/v3`), and private DNS suffixes (`.local`, `.internal`, `.lan`, `.home`, `.home.arpa`, `.ts.net`) — as well as `https://` for any host. For plaintext DNS names, Relayarr resolves the name during startup/config reload, rejects non-private answers, and pins the client to the validated addresses. Use HTTPS where DNS or the network is not trusted; a private DNS name alone does not protect traffic from an on-path observer. [`compose.yaml`](compose.yaml) includes a loopback Caddy forwarder that strips API keys from its logs. Put TLS on a reverse proxy in front of `8787` and `8790`.
+> **Direct IPs work — HTTPS is the cherry on top:** Relayarr accepts plaintext `http://` for loopback, RFC1918 private LANs (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), CGNAT/Tailscale (`100.64.0.0/10`), IPv6 ULA (`fc00::/7`), single-label Docker service names (`http://sonarr:8989/api/v3`), and private DNS suffixes (`.local`, `.internal`, `.lan`, `.home`, `.home.arpa`, `.ts.net`) — as well as `https://` for any host. For plaintext DNS names, Relayarr resolves the name during startup/config reload, rejects non-private answers, and pins the client to the validated addresses. Use HTTPS where DNS or the network is not trusted; a private DNS name alone does not protect traffic from an on-path observer. Put TLS on your reverse proxy in front of `8787` and `8790`.
 
 ---
 
@@ -162,19 +167,16 @@ Relayarr's endpoint allowlists are audited directly against `seerr-team/seerr`. 
 
 ## Quickstart (Docker Compose)
 
-[`compose.yaml`](compose.yaml) is the only Compose file. It starts three containers: a Caddy forwarder, the gateway, and the MCP sidecar. No required environment variables, no manual `mkdir`, and no `chown` — state lives in a named Docker volume (`relayarr_data`, inheriting `uid 10001` ownership automatically) and Relayarr auto-detects a fresh first-time boot.
-
-`8787` and `8790` are published on `127.0.0.1` only. Open the admin UI on the Docker host, or put your own reverse proxy in front of those ports. A host whose proxy already binds them should delete the `ports:` blocks and use `relayarr-private:8787`, `relayarr-private:8790`, and `mcp:8788` on the Docker network.
+[`compose.yaml`](compose.yaml) is the only Compose file. It starts Relayarr and the MCP sidecar. No required environment variables, no manual `mkdir`, and no `chown` — state lives in a named Docker volume (`relayarr_data`, inheriting `uid 10001` ownership automatically) and Relayarr auto-detects a fresh first-time boot.
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/yodie98/relayarr/main/compose.yaml
-curl -fsSLO https://raw.githubusercontent.com/yodie98/relayarr/main/Caddyfile
 docker compose up -d
 ```
 
 1. Open **`http://127.0.0.1:8790/admin/ui/`** on the Docker host (or your reverse-proxy HTTPS URL).
 2. On the **first-run setup screen**, create your admin password — Relayarr automatically generates and saves a 48-character caller key for Seerr behind the scenes.
-3. Go to **Settings → Services** and configure **Radarr**, **Sonarr**, **TMDB**, and *(optionally)* **Tautulli**. Point them at the loopback forwarder (`http://127.0.0.1:17878/api/v3`, `:18989/api/v3`, `:18181/api/v2`) or any private URL — choose your allowed root folders and save. All changes hot-reload live without restarting. Caddy's upstreams default to `radarr:7878`, `sonarr:8989`, and `tautulli:8181`; override with `RADARR_UPSTREAM`, `SONARR_UPSTREAM`, and `TAUTULLI_UPSTREAM`.
+3. Go to **Settings → Services** and configure **Radarr**, **Sonarr**, **TMDB**, and *(optionally)* **Tautulli**. On a shared Docker network use `http://radarr:7878/api/v3`, `http://sonarr:8989/api/v3`, and `http://tautulli:8181/api/v2`. A private IP or HTTPS URL works too. Choose your allowed root folders and save. All changes hot-reload live without restarting.
 4. Go to **Settings → Services → Seerr**, enter your Seerr URL & API key, and click **Auto-configure** (or copy the generated proxy URLs and caller key into Seerr manually). Give Seerr the data port (`:8787`), not `:8790`.
 5. Lock down Seerr with a **default-deny local LAN firewall policy** (block all RFC1918 traffic from Seerr, allowing only Relayarr `:8787`/`:443`, your media server port if local, and DNS). Deny `:8790` and `:8788`.
 6. *(Optional)* Create upgrade rules under **Upgrade rules** (or start from `Top IMDb`, `Top TMDB`, `Top IMDb + TMDB`, `New Releases`, or `New Series`) — changes apply live with zero restarts.
@@ -196,10 +198,10 @@ Follow https://raw.githubusercontent.com/yodie98/relayarr/main/docs/ai-setup-pro
 
 ## Container posture
 
-[`compose.yaml`](compose.yaml) is the hardened layout: read-only root filesystem, `cap_drop: ALL`, `no-new-privileges`, a shared-netns loopback **Caddy forwarder** that strips API keys from access logs, separate data and admin listeners, and the **MCP sidecar**. Mounted `*_KEY_FILE` secrets (`0600`, `uid 10001`) stay optional so a first boot can still create the admin password in the browser.
+[`compose.yaml`](compose.yaml) runs read-only as non-root, with separate data and admin listeners and the **MCP sidecar**. The gateway calls Radarr, Sonarr, and Tautulli directly. Mounted `*_KEY_FILE` secrets (`0600`, `uid 10001`) stay optional so a first boot can still create the admin password in the browser.
 
 - **Container posture:** runs as `10001:10001`, `read_only: true`, `cap_drop: [ALL]`, `security_opt: ["no-new-privileges:true"]`, `pids_limit: 64`, `mem_limit: 256m` on the gateway, `tmpfs` `/tmp` (`noexec,nosuid`).
-- **Log hygiene:** [`Caddyfile`](Caddyfile) strips request headers and `apikey` query parameters before writing logs — **do not remove the log filter**.
+- **Log hygiene:** the gateway strips `apikey` off the query Seerr sent, then calls the backend with the real key in `X-Api-Key`. The audit log records the caller, route, and result. It does not record that key.
 - **OIDC access control:** When enabling OIDC SSO, always set **Allowed users** (`RELAYARR_OIDC_ALLOWED_USERS`) or **Allowed groups** (`RELAYARR_OIDC_ALLOWED_GROUPS`) unless your IdP itself restricts which users can sign into the Relayarr client (for example, a dedicated Pocket ID or Authentik app binding). Never point a shared/public IdP (Google, Microsoft, Auth0, Okta) at an exposed Admin UI without an allowlist — see [`SECURITY.md`](SECURITY.md#oidc-access-control-trust-model).
 - **Reverse-proxy rate limiting:** Set `RELAYARR_TRUST_PROXY=true` only when Relayarr sits behind a trusted reverse proxy so password login rate limiting honors `X-Forwarded-For` without allowing direct-LAN spoofing.
 - **State permissions:** persistent SQLite/JSON state (`radarr.db`, `sonarr.db`, `audit.db`, `settings.json`, `rules.json`, `api-keys.json`) is written `0600`/`0700` under `/var/lib/relayarr`.
@@ -233,7 +235,7 @@ Follow https://raw.githubusercontent.com/yodie98/relayarr/main/docs/ai-setup-pro
 | `RELAYARR_OIDC_ALLOWED_USERS`, `RELAYARR_OIDC_ALLOWED_GROUPS` | Recommended w/ OIDC | Comma-separated emails/usernames/subs or groups allowed to sign in via OIDC. |
 | `RELAYARR_SMTP_HOST`, `RELAYARR_SMTP_PORT`, `RELAYARR_SMTP_USERNAME`, `RELAYARR_SMTP_PASSWORD` / `RELAYARR_SMTP_PASSWORD_FILE`, `RELAYARR_SMTP_FROM`, `RELAYARR_SMTP_TO`, `RELAYARR_SMTP_STARTTLS` | Optional | SMTP alert fallback used only when notifications have not been saved in the UI. |
 | `RELAYARR_TRUST_PROXY` | Optional | Set `true` only behind a trusted reverse proxy to read `X-Forwarded-For` for login rate limiting. |
-| `MCP_TRANSPORT`, `MCP_HOST`, `MCP_PORT`, `RELAYARR_ADMIN_BASE_URL` | MCP sidecar | [`compose.yaml`](compose.yaml) runs `streamable-http` on `0.0.0.0:8788` (published at `127.0.0.1:8788`) and calls `http://forwarder:8790`. The binary default bind is `127.0.0.1:8788`. HTTP MCP uses a static Bearer token, not OAuth. |
+| `MCP_TRANSPORT`, `MCP_HOST`, `MCP_PORT`, `RELAYARR_ADMIN_BASE_URL` | MCP sidecar | [`compose.yaml`](compose.yaml) runs `streamable-http` on `0.0.0.0:8788` (published at `127.0.0.1:8788`) and calls `http://relayarr:8790`. The binary default bind is `127.0.0.1:8788`. HTTP MCP uses a static Bearer token, not OAuth. |
 
 *\*All service URLs, API keys, root folders, OIDC settings, and notifications can be configured directly in the Admin UI — no `.env` file required.*
 

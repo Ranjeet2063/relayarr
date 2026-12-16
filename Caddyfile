@@ -1,0 +1,30 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+	log {
+		output stdout
+		format filter {
+			request>headers delete
+			request>uri query {
+				delete apikey
+				delete apiKey
+			}
+			wrap json
+		}
+	}
+}
+
+# Loopback upstreams inside the forwarder's network namespace.
+# The gateway calls these addresses. They are not published on the host.
+http://127.0.0.1:17878 {
+	reverse_proxy {$RADARR_UPSTREAM:radarr:7878}
+}
+
+http://127.0.0.1:18989 {
+	reverse_proxy {$SONARR_UPSTREAM:sonarr:8989}
+}
+
+http://127.0.0.1:18181 {
+	reverse_proxy {$TAUTULLI_UPSTREAM:tautulli:8181}
+}

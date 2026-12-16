@@ -1,47 +1,98 @@
-# Zero-config Relayarr quickstart:
+# Relayarr: Caddy forwarder, gateway, and MCP sidecar.
 #   docker compose up -d
-# Then open http://<your-host-ip>:8787/admin/ui/ to create your admin password
-# and connect Radarr, Sonarr, TMDB, Tautulli (optional), and Seerr.
 #
-# Network isolation note:
-#   Run Relayarr on your internal *arr host (NOT on your Seerr DMZ host).
-#   Never attach Seerr to your *arr Docker network — allow Seerr to reach ONLY
-#   Relayarr (:8787 or :443 via reverse proxy) across your firewall.
+# Admin UI:  http://127.0.0.1:8790/admin/ui/
+# Seerr:     http://127.0.0.1:8787  (/radarr, /sonarr, /tautulli, /healthz)
+# MCP:       http://127.0.0.1:8788/mcp
 #
-# Image: `latest` tracks the current published release. For a reproducible
-# deploy, pin a version tag (ghcr.io/yodie98/relayarr:v0.2.2) or a digest.
-# examples/docker-compose.operator.yml requires RELAYARR_IMAGE to be a digest.
+# 8787 and 8790 are published on the forwarder because the gateway shares
+# that container's network. A host whose reverse proxy already binds those
+# ports should delete the `ports:` blocks and reach relayarr-private:8787,
+# :8790, and the mcp service :8788 on the Docker network instead.
+#
+# Backends: in the admin UI, point Radarr, Sonarr, and Tautulli at the
+# loopback forwarder (http://127.0.0.1:17878/api/v3, :18989/api/v3, :18181/api/v2)
+# or at any private URL. Caddy's upstreams default to Docker DNS names
+# radarr:7878, sonarr:8989, and tautulli:8181. Override with RADARR_UPSTREAM,
+# SONARR_UPSTREAM, and TAUTULLI_UPSTREAM (host:port). Attach the forwarder to
+# the *arr network when those names must resolve.
+#
+# Image: `latest` tracks the current release. Pin a tag or digest with
+# RELAYARR_IMAGE=ghcr.io/yodie98/relayarr:0.2.3
+
+x-relayarr: &relayarr
+  image: ${RELAYARR_IMAGE:-ghcr.io/yodie98/relayarr:latest}
+  user: "10001:10001"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 64
+  restart: unless-stopped
+  tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
 
 services:
-  relayarr:
-    image: ghcr.io/yodie98/relayarr:latest
-    container_name: relayarr
+  forwarder:
+    image: caddy:2-alpine
+    container_name: relayarr-forwarder
     user: "10001:10001"
     read_only: true
     cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
     security_opt: ["no-new-privileges:true"]
     pids_limit: 64
-    mem_limit: 256m
+    mem_limit: 64m
     restart: unless-stopped
+    entrypoint: [caddy, run, --config, /etc/caddy/Caddyfile, --adapter, caddyfile]
     tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
     ports:
-      # Direct LAN IP access (change to "127.0.0.1:8787:8787" if behind a reverse proxy on this host)
-      - "8787:8787"
+      - "127.0.0.1:8787:8787"
+      - "127.0.0.1:8790:8790"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    environment:
+      XDG_CONFIG_HOME: /tmp/config
+      XDG_DATA_HOME: /tmp/data
+      RADARR_UPSTREAM: ${RADARR_UPSTREAM:-radarr:7878}
+      SONARR_UPSTREAM: ${SONARR_UPSTREAM:-sonarr:8989}
+      TAUTULLI_UPSTREAM: ${TAUTULLI_UPSTREAM:-tautulli:8181}
+    networks:
+      default:
+        aliases: [relayarr-private]
+
+  gateway:
+    <<: *relayarr
+    container_name: relayarr
+    mem_limit: 256m
+    network_mode: service:forwarder
+    depends_on: [forwarder]
     environment:
       RELAY_BIND: "0.0.0.0"
       RELAY_PORT: "8787"
-      RELAYARR_STATE_DIR: "/var/lib/relayarr"
+      RELAY_ADMIN_PORT: "8790"
+      RELAYARR_STATE_DIR: /var/lib/relayarr
+      RELAYARR_TRUST_PROXY: ${RELAYARR_TRUST_PROXY:-false}
     volumes:
-      # Named volume automatically inherits uid/gid 10001 ownership from the image (no mkdir/chown needed)
-      - relayarr_data:/var/lib/relayarr:rw
-    # Optional: attach Relayarr (NEVER Seerr) to your internal *arr Docker network
-    # so Relayarr can reach http://radarr:7878/api/v3 and http://sonarr:8989/api/v3 directly.
-    # networks:
-    #   - arr_internal
+      - relayarr_data:/var/lib/relayarr
+
+  mcp:
+    <<: *relayarr
+    container_name: relayarr-mcp
+    mem_limit: 192m
+    entrypoint: ["/usr/local/bin/relayarr", "mcp"]
+    depends_on: [gateway]
+    ports:
+      - "127.0.0.1:8788:8788"
+    environment:
+      MCP_TRANSPORT: streamable-http
+      MCP_HOST: "0.0.0.0"
+      MCP_PORT: "8788"
+      RELAYARR_ADMIN_BASE_URL: http://forwarder:8790
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/relayarr", "--tcp-check", "127.0.0.1:8788"]
+      interval: 30s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
 
 volumes:
   relayarr_data:
-
-# networks:
-#   arr_internal:
-#     external: true

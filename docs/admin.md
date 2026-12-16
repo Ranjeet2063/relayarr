@@ -4,8 +4,8 @@ Relayarr ships with a built-in React Admin UI at `/admin/ui/` and Admin API at `
 
 ## Enabling the Admin UI
 
-- **Zero-config first run (recommended for fresh installs):** Start with `examples/docker-compose.yml` (named `relayarr_data` volume, zero required password/key env vars). Relayarr auto-detects a fresh boot, auto-generates the Seerr caller key, and presents a browser screen to create your initial admin password.
-- **Hardened file-backed mode:** Provide `RELAYARR_ADMIN_KEY_FILE`, `RELAYARR_ADMIN_SECRET_FILE`, and `RELAYARR_ADMIN_PASSWORD_HASH` — see [`examples/docker-compose.hardened.yml`](../examples/docker-compose.hardened.yml).
+- **First run:** Start with [`compose.yaml`](../compose.yaml) and [`Caddyfile`](../Caddyfile). `docker compose up -d` creates the `relayarr_data` volume and starts Caddy, the gateway, and MCP with no password or key env vars. Open `http://127.0.0.1:8790/admin/ui/` on the Docker host. Relayarr auto-generates the Seerr caller key and asks for the initial admin password.
+- **File-backed secrets:** To pre-seed credentials, mount the files and set `RELAYARR_ADMIN_KEY_FILE`, `RELAYARR_ADMIN_SECRET_FILE`, `RELAYARR_SEERR_KEY_FILE`, and `RELAYARR_ADMIN_PASSWORD_HASH` on that same Compose file. Each key file must be absolute, not a symlink, mode `0600`, owned by uid `10001`, and a single link.
 
 ## Features
 

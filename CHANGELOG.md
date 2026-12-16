@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.2
+
+- **OIDC JWT verification fix:** Enabled `jsonwebtoken`'s `rust_crypto` feature (required in `jsonwebtoken` 12) so OIDC token verification initializes a crypto provider cleanly instead of panicking at runtime, and added a regression test exercising JWT crypto verification.
+- **Direct LAN HTTP auto-detection fix:** Default auto-detected Instance URL and Connect Seerr scheme to `http://` when no `X-Forwarded-Proto: https` header is present (fixing fresh LAN IP installs showing `https://`).
+- **Unconfigured Tautulli status:** Show a neutral icon on Settings → Status and hide Tautulli from the Dashboard services strip when optional Tautulli is not configured.
+
 ## v0.2.1
 
 - **Pure Rust + React repository:** Removed the legacy Python codebase, tests, and tooling (`-16,000+` lines) and promoted the Rust crate (`Cargo.toml`, `Cargo.lock`, `src/`) to the repository root.

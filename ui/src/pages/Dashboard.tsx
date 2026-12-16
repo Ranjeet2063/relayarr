@@ -83,13 +83,16 @@ export function StatusPage({ onNavigate, onOpenService, onTestTitle }: {
   const act7 = data.activity_7d || { days: 7, total: 0, upgraded: 0, kept: 0, blocked: 0 };
   const upgradePct = act7.total > 0 ? Math.round((act7.upgraded / act7.total) * 100) : null;
 
+  const isOptionalUnconfigured = (c: any) =>
+    (c?.optional === true && c?.configured === false) || String(c?.name || "").toLowerCase() === "tautulli optional";
   const healthPills = HEALTH_GROUPS.map((g) => {
     const items = (checks || []).filter((c) => c.group === g.id);
     const loading = checks === null;
+    const unconfigured = items.length > 0 && items.every(isOptionalUnconfigured);
     const ok = items.length > 0 && items.every((c) => c.ok);
     const fail = items.find((c) => !c.ok);
-    return { ...g, loading, ok, detail: fail ? `${fail.name}: ${fail.detail}` : items.length ? "All checks passed" : "Checking…" };
-  });
+    return { ...g, loading, unconfigured, ok, detail: fail ? `${fail.name}: ${fail.detail}` : items.length ? "All checks passed" : "Checking…" };
+  }).filter((p) => !p.unconfigured);
   const failingServices = healthPills.filter((p) => !p.loading && !p.ok);
 
   return (

@@ -64,6 +64,27 @@ fn test_scrypt_password_and_session_tokens() {
     let tok = make_session_token(&s0, "admin", 3600);
     assert_eq!(verify_session_token(&s0, &tok).as_deref(), Some("admin"));
     assert_eq!(verify_session_token(&s1, &tok), None);
+
+    // Ensure jsonwebtoken 12 CryptoProvider is wired (prevents runtime panic on OIDC JWT verify)
+    let claims = json!({
+        "sub": "alice",
+        "exp": (crate::util::now_secs() as u64) + 3600
+    });
+    let enc_key = jsonwebtoken::EncodingKey::from_secret(b"test-jwt-secret-0123456789abcdef").unwrap();
+    let dec_key = jsonwebtoken::DecodingKey::from_secret(b"test-jwt-secret-0123456789abcdef").unwrap();
+    let jwt = jsonwebtoken::encode(
+        &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256),
+        &claims,
+        &enc_key,
+    )
+    .expect("jsonwebtoken encode must have a CryptoProvider");
+    let decoded = jsonwebtoken::decode::<Value>(
+        &jwt,
+        &dec_key,
+        &jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::HS256),
+    )
+    .expect("jsonwebtoken decode must succeed");
+    assert_eq!(decoded.claims["sub"], json!("alice"));
 }
 
 #[test]
@@ -648,6 +669,44 @@ async fn test_end_to_end_gateway_admin_adapters_and_mcp() {
     assert_eq!(crate::version::VERSION, env!("CARGO_PKG_VERSION"));
     assert_eq!(sbody["version"], json!(crate::version::VERSION));
     assert_eq!(sbody["configured_services"]["radarr"], json!(true));
+
+    // Auto-detected Instance URL defaults to http:// on direct LAN access, https:// when X-Forwarded-Proto: https
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/admin/api/settings")
+                .header("Host", "192.168.1.50:8787")
+                .header("X-Relayarr-Admin-Key", &admin_key)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let set_http: Value = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(set_http["app"]["detected_url"], json!("http://192.168.1.50:8787"));
+    assert_eq!(set_http["app"]["effective_url"], json!("http://192.168.1.50:8787"));
+
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/admin/api/settings")
+                .header("Host", "relayarr.example.com")
+                .header("X-Forwarded-Proto", "https, http")
+                .header("X-Relayarr-Admin-Key", &admin_key)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let set_https: Value = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(set_https["app"]["detected_url"], json!("https://relayarr.example.com"));
+    assert_eq!(set_https["app"]["effective_url"], json!("https://relayarr.example.com"));
 
     // Create a read-only API key and verify GET works while POST returns 403
     let resp = app

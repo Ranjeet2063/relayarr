@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, ChevronDown, Loader2, RefreshCw, XCircle, type LucideIcon } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, Loader2, MinusCircle, RefreshCw, XCircle, type LucideIcon } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -52,6 +52,7 @@ const CHECK_LABELS: Record<string, string> = {
   "radarr api key": "API key",
   "sonarr api key": "API key",
   "tautulli api key": "API key",
+  "tautulli optional": "Optional integration",
   "tmdb api key": "API key",
   "settings file valid": "Settings file",
   "audit log readable": "Audit log",
@@ -87,6 +88,10 @@ function checkDetail(c: any): string {
   if (/^\d+ rules$/.test(raw)) return `${raw} loaded`;
   if (c.ok && (raw === "" || raw.toLowerCase() === "ok" || raw.toLowerCase() === "connected")) return "";
   return raw || (c.ok ? "" : "Failed");
+}
+
+function isOptionalUnconfigured(c: any): boolean {
+  return (c?.optional === true && c?.configured === false) || String(c?.name || "").toLowerCase() === "tautulli optional";
 }
 
 function groupSummary(_groupId: string, checks: any[]): string {
@@ -129,7 +134,8 @@ export function SetupCheckPanel({ onJump }: { onJump?: (section: string) => void
 
   const grouped = GROUPS.map((g) => {
     const items = (checks || []).filter((c) => groupOf(c) === g.id);
-    return { def: g, items, ok: items.length > 0 && items.every((c) => c.ok) };
+    const unconfigured = items.length > 0 && items.every(isOptionalUnconfigured);
+    return { def: g, items, unconfigured, ok: items.length > 0 && items.every((c) => c.ok) };
   });
   const failedGroups = grouped.filter((g) => g.items.length && !g.ok).length;
   const failedChecks = (checks || []).filter((c) => !c.ok).length;
@@ -180,7 +186,7 @@ export function SetupCheckPanel({ onJump }: { onJump?: (section: string) => void
           </div>
         ) : (
           <div className="flex flex-col gap-2">
-            {grouped.map(({ def, items, ok }) => {
+            {grouped.map(({ def, items, unconfigured, ok }) => {
               const expanded = !!open[def.id];
               const version = groupVersion(items);
               const firstFail = items.find((c) => !c.ok);
@@ -223,6 +229,7 @@ export function SetupCheckPanel({ onJump }: { onJump?: (section: string) => void
                       <TooltipTrigger asChild>
                         <span className="mr-4 shrink-0" tabIndex={0} aria-label={tip}>
                           {!items.length ? <AlertTriangle className="size-5 text-muted-foreground" />
+                            : unconfigured ? <MinusCircle className="size-5 text-muted-foreground" />
                             : ok ? <CheckCircle2 className="size-5 text-success" />
                             : <XCircle className="size-5 text-destructive" />}
                         </span>
@@ -238,7 +245,9 @@ export function SetupCheckPanel({ onJump }: { onJump?: (section: string) => void
                         return (
                           <div key={c.name} className="flex items-center justify-between gap-3 border-b py-2 last:border-b-0">
                             <div className="flex min-w-0 items-center gap-2.5">
-                              {c.ok
+                              {isOptionalUnconfigured(c)
+                                ? <MinusCircle className="size-4 shrink-0 text-muted-foreground" />
+                                : c.ok
                                 ? <CheckCircle2 className="size-4 shrink-0 text-success" />
                                 : <XCircle className="size-4 shrink-0 text-destructive" />}
                               <span className="truncate text-sm">{checkLabel(c)}</span>

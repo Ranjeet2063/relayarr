@@ -44,12 +44,32 @@ fn json_err(status: StatusCode, msg: &str) -> Response {
     (status, Json(json!({ "error": msg }))).into_response()
 }
 
+fn request_scheme(headers: &HeaderMap, uri: &Uri) -> &'static str {
+    if let Some(xfp) = headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.split(',').next())
+        .map(str::trim)
+    {
+        if xfp.eq_ignore_ascii_case("https") {
+            return "https";
+        }
+        if xfp.eq_ignore_ascii_case("http") {
+            return "http";
+        }
+    }
+    if uri
+        .scheme_str()
+        .is_some_and(|s| s.eq_ignore_ascii_case("https"))
+    {
+        "https"
+    } else {
+        "http"
+    }
+}
+
 fn is_secure_request(headers: &HeaderMap, uri: &Uri) -> bool {
-    uri.scheme_str() == Some("https")
-        || headers
-            .get("x-forwarded-proto")
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|s| s.eq_ignore_ascii_case("https"))
+    request_scheme(headers, uri) == "https"
 }
 
 fn set_session_cookie(token: &str, secure: bool) -> HeaderValue {
@@ -1066,6 +1086,8 @@ async fn ep_setup_check(
         checks.push(json!({
             "name": "tautulli optional",
             "ok": true,
+            "optional": true,
+            "configured": false,
             "detail": "Not configured (optional)",
             "group": "tautulli",
             "section": "tautulli",
@@ -2385,11 +2407,7 @@ async fn build_settings_view(rt: &GatewayRuntime, headers: &HeaderMap, uri: &Uri
     };
 
     let mut view = rt.settings_store.public_view(&effective_services(rt), admin_pub);
-    let proto = headers
-        .get("x-forwarded-proto")
-        .and_then(|v| v.to_str().ok())
-        .or_else(|| uri.scheme_str())
-        .unwrap_or("https");
+    let proto = request_scheme(headers, uri);
     let hostport = headers
         .get("x-forwarded-host")
         .or_else(|| headers.get(http::header::HOST))
@@ -2968,12 +2986,7 @@ fn seerr_target(rt: &GatewayRuntime, headers: &HeaderMap, uri: &Uri, service: &s
             ("https".to_string(), String::new(), 443, String::new())
         }
     } else {
-        let proto = headers
-            .get("x-forwarded-proto")
-            .and_then(|v| v.to_str().ok())
-            .or_else(|| uri.scheme_str())
-            .unwrap_or("https")
-            .to_string();
+        let proto = request_scheme(headers, uri).to_string();
         let hostport = headers
             .get("x-forwarded-host")
             .or_else(|| headers.get(http::header::HOST))

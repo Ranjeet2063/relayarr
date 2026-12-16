@@ -29,6 +29,27 @@ const SERVICE_ROWS = [
   { id: "tautulli", label: "Tautulli", mount: "/tautulli", iconSrc: "/admin/ui/icons/tautulli.ico" },
 ];
 
+function enrollmentBase(view: any): string {
+  const raw =
+    String(view?.app?.effective_url || view?.app?.url || "")
+      .trim()
+      .replace(/\/+$/, "") ||
+    (typeof window !== "undefined" ? window.location.origin : "");
+  if (!raw) return "";
+  try {
+    const u = new URL(raw);
+    u.pathname = "";
+    u.search = "";
+    u.hash = "";
+    if (view?.app?.listeners_split) {
+      u.port = String(view?.app?.data_port || 8787);
+    }
+    return u.origin;
+  } catch {
+    return raw;
+  }
+}
+
 export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void }) {
   const saved = view?.seerr || {};
   const [url, setUrl] = useState("");
@@ -41,20 +62,14 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
   const [revealed, setRevealed] = useState<Record<string, string>>({});
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string>("");
-  const [serviceUrl, setServiceUrl] = useState("");
 
   useEffect(() => {
     setUrl(saved.url || "");
     setApiKey("");
-    setServiceUrl(String(view?.app?.service_url || ""));
   }, [view]);
 
   const sharedSet = !!view?.gateway?.seerr_key?.set;
-  const listenersSplit = !!view?.app?.listeners_split;
-  const savedServiceUrl = String(view?.app?.service_url || "").trim().replace(/\/+$/, "");
-  const serviceMissing = listenersSplit && !savedServiceUrl;
-  const appBase = String(view?.app?.url || "").trim().replace(/\/+$/, "").replace(/\/mcp$/, "") || window.location.origin;
-  const proxyBase = savedServiceUrl || (listenersSplit ? "" : appBase);
+  const proxyBase = enrollmentBase(view);
   const reachable = testedOk || !!(servers?.configured && SERVICE_ROWS.every((s) => !servers.services?.[s.id]?.error));
 
   const normalizeUrl = (v: string) => {
@@ -88,7 +103,6 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
           url: normalizeUrl(url) || null,
           ...(apiKey.trim() ? { api_key: apiKey.trim() } : {}),
         },
-        app: { service_url: normalizeUrl(serviceUrl) || null },
       });
       toast.success("Seerr settings saved");
       setApiKey("");
@@ -194,7 +208,7 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
     const allGood = isTautulli ? matched : matchedDefault;
     const repairable = isTautulli && entries.some((e) => e.pointsAtRelayarr && !e.matches);
     const matchedEntry = entries.find((e) => e.matches);
-    const canConfigure = !serviceMissing && !servers?.error && reachable && !data.error && (isTautulli
+    const canConfigure = !servers?.error && reachable && !data.error && (isTautulli
       ? (!entries.length || repairable)
       : (!entries.length || (matched && !matchedDefault)));
     return { svc, data, entries, isTautulli, matched, matchedDefault, allGood, repairable, matchedEntry, canConfigure };
@@ -243,24 +257,6 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
               <FieldDescription>Seerr → Settings → General</FieldDescription>
             </Field>
           </div>
-          <Field>
-            <FieldLabel htmlFor="seerr-service-url">Seerr service URL</FieldLabel>
-            <Input
-              id="seerr-service-url"
-              value={serviceUrl}
-              onChange={(e) => setServiceUrl(e.target.value)}
-              placeholder={listenersSplit ? "https://relayarr.example.com:8787" : "Leave empty to use the Application URL"}
-              spellCheck={false}
-            />
-            <FieldDescription>
-              Base URL Seerr uses to reach Relayarr. Required when the admin UI listens on a separate port.
-            </FieldDescription>
-          </Field>
-          {serviceMissing && (
-            <p className="text-sm text-warning">
-              Admin UI is on a separate port. Set and save the Seerr service URL before auto-configure. The Application URL is not used for Seerr.
-            </p>
-          )}
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" onClick={test} disabled={busy !== ""}>
               {busy === "test" ? <Loader2 className="size-4 animate-spin" /> : <PlugZap className="size-4" />} Test connection
@@ -397,7 +393,7 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
                             ) : proxyUrl ? (
                               <span className="font-mono">{proxyUrl}</span>
                             ) : (
-                              <span className="text-warning">Set the Seerr service URL first</span>
+                              <span className="font-mono">{svc.mount}</span>
                             )}
                           </p>
                         </div>
@@ -457,8 +453,8 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
                             Proxy URL
                           </span>
                           <div className="flex items-center gap-1.5 rounded-md border bg-background px-2.5 py-1.5">
-                            <span className={cn("min-w-0 flex-1 truncate font-mono text-xs", !proxyUrl && "text-warning")}>
-                              {proxyUrl || "Set the Seerr service URL first"}
+                            <span className="min-w-0 flex-1 truncate font-mono text-xs">
+                              {proxyUrl || svc.mount}
                             </span>
                             {proxyUrl && (
                               <Button

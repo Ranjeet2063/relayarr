@@ -2742,6 +2742,7 @@ async fn build_settings_view(rt: &GatewayRuntime, headers: &HeaderMap, uri: &Uri
         a.insert("detected_url".into(), Value::String(detected));
         a.insert("effective_url".into(), Value::String(effective_url));
         a.insert("listeners_split".into(), Value::Bool(rt.listeners_split));
+        a.insert("data_port".into(), Value::from(relay_data_port(rt)));
     }
     view["runtime_effective"] = json!({
         "radarr_timeout": rt.radarr.as_ref().map(|r| r.request_timeout),
@@ -3288,20 +3289,25 @@ struct SeerrTarget {
     api_key: String,
 }
 
-fn seerr_target(
+fn relay_data_port(rt: &GatewayRuntime) -> u16 {
+    rt.env
+        .get("RELAY_PORT")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .and_then(|s| s.parse().ok())
+        .filter(|p: &u16| (1..=65535).contains(p))
+        .unwrap_or(8787)
+}
+
+/// Host Seerr should call. Uses the Application URL when set, otherwise the
+/// host on this request. A split install keeps that hostname and swaps in the
+/// data port, because the admin listener is not the Seerr listener.
+fn seerr_enrollment_base(
     rt: &GatewayRuntime,
     headers: &HeaderMap,
     uri: &Uri,
-    service: &str,
-) -> Result<SeerrTarget, String> {
+) -> Result<String, String> {
     let snap = rt.settings_store.snapshot();
-    let service_url = snap["app"]
-        .get("service_url")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .trim()
-        .trim_end_matches('/')
-        .to_string();
     let app_url = snap["app"]
         .get("url")
         .and_then(|v| v.as_str())
@@ -3309,14 +3315,7 @@ fn seerr_target(
         .trim()
         .trim_end_matches('/')
         .to_string();
-    let base = if !service_url.is_empty() {
-        service_url
-    } else if rt.listeners_split {
-        return Err(
-            "Set the Seerr service URL before enrolling Seerr. The Application URL is the admin origin and is not used while the admin port is separate."
-                .to_string(),
-        );
-    } else if !app_url.is_empty() {
+    let raw = if !app_url.is_empty() {
         app_url
     } else {
         let proto = request_scheme(headers, uri);
@@ -3324,18 +3323,42 @@ fn seerr_target(
             .get("x-forwarded-host")
             .or_else(|| headers.get(http::header::HOST))
             .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.split(',').next())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
             .or_else(|| uri.authority().map(|a| a.as_str()))
             .unwrap_or("");
         if hostport.is_empty() {
-            return Err("Seerr service URL is not set and the request has no Host".to_string());
+            return Err("Set the Application URL so Seerr can be enrolled.".to_string());
         }
         format!("{proto}://{hostport}")
     };
-    let u = Url::parse(&base).map_err(|_| "Seerr service URL is not a valid absolute URL".to_string())?;
+    let mut u = Url::parse(&raw).map_err(|_| "Application URL is not a valid absolute URL".to_string())?;
+    if u.host_str().unwrap_or("").is_empty() {
+        return Err("Application URL is missing a host".to_string());
+    }
+    u.set_path("");
+    u.set_query(None);
+    u.set_fragment(None);
+    if rt.listeners_split {
+        u.set_port(Some(relay_data_port(rt)))
+            .map_err(|_| "Could not use the data port for Seerr".to_string())?;
+    }
+    Ok(u.as_str().trim_end_matches('/').to_string())
+}
+
+fn seerr_target(
+    rt: &GatewayRuntime,
+    headers: &HeaderMap,
+    uri: &Uri,
+    service: &str,
+) -> Result<SeerrTarget, String> {
+    let base = seerr_enrollment_base(rt, headers, uri)?;
+    let u = Url::parse(&base).map_err(|_| "Application URL is not a valid absolute URL".to_string())?;
     let scheme = u.scheme().to_string();
     let host = u.host_str().unwrap_or("").to_string();
     if host.is_empty() {
-        return Err("Seerr service URL is missing a host".to_string());
+        return Err("Application URL is missing a host".to_string());
     }
     let port = u.port().unwrap_or(if scheme == "https" { 443 } else { 80 });
     let prefix = u.path().trim_end_matches('/').to_string();

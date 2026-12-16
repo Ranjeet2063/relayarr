@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.5
+
+- **No Seerr service URL.** Auto-configure uses the Application URL. When admin and Seerr listen on different ports, it keeps that hostname and uses the data port (`RELAY_PORT`, default `8787`). The separate field and the “set the Seerr service URL” warning are gone.
+
 ## v0.2.4
 
 - **One Compose file:** [`compose.yaml`](compose.yaml) starts the gateway (Seerr on `8787`, admin UI on `8790`) and the MCP sidecar on `8788`. The gateway calls Radarr, Sonarr, and Tautulli directly. Host loopback, LAN publish, and a Docker-network reverse proxy are documented on that file. The separate quickstart, hardened, and operator Compose examples are removed.

@@ -1365,12 +1365,13 @@ async fn test_split_listeners_isolate_planes() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let body = read_json(resp).await;
-    let err = body["error"].as_str().unwrap_or("");
-    assert!(
-        err.contains("Seerr service URL"),
-        "expected split-mode service URL error, got {body}"
-    );
-    assert!(body["target"].as_object().unwrap().is_empty());
+    assert!(body["error"].is_null(), "{body}");
+    assert_eq!(body["target"]["radarr"]["hostname"], json!("relayarr.example.com"));
+    assert_eq!(body["target"]["radarr"]["port"], json!(8787));
+    assert_eq!(body["target"]["radarr"]["useSsl"], json!(false));
+    assert_eq!(body["target"]["radarr"]["urlBase"], json!("/radarr"));
+    assert_eq!(body["target"]["sonarr"]["urlBase"], json!("/sonarr"));
+    assert_eq!(body["target"]["tautulli"]["urlBase"], json!("/tautulli"));
 
     let resp = admin
         .clone()
@@ -1381,7 +1382,7 @@ async fn test_split_listeners_isolate_planes() {
                 .header("X-Relayarr-Admin-Key", &admin_key)
                 .header("content-type", "application/json")
                 .body(Body::from(
-                    r#"{"app":{"service_url":"https://relay.example.com:8787"}}"#,
+                    r#"{"app":{"url":"https://relay.example.com"}}"#,
                 ))
                 .unwrap(),
         )
@@ -1406,6 +1407,4 @@ async fn test_split_listeners_isolate_planes() {
     assert_eq!(body["target"]["radarr"]["port"], json!(8787));
     assert_eq!(body["target"]["radarr"]["useSsl"], json!(true));
     assert_eq!(body["target"]["radarr"]["urlBase"], json!("/radarr"));
-    assert_eq!(body["target"]["sonarr"]["urlBase"], json!("/sonarr"));
-    assert_eq!(body["target"]["tautulli"]["urlBase"], json!("/tautulli"));
 }

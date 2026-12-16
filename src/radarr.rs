@@ -105,11 +105,10 @@ impl RadarrAdapter {
                 "Shared caller key must be a long secret distinct from the backend key".to_string(),
             );
         }
-        if cfg.allowed_root_folders.is_empty()
-            || cfg
-                .allowed_root_folders
-                .iter()
-                .any(|p| !is_valid_canonical_posix_root(p))
+        if cfg
+            .allowed_root_folders
+            .iter()
+            .any(|p| !is_valid_canonical_posix_root(p))
         {
             return Err("Explicit canonical root folders required".to_string());
         }

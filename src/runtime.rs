@@ -473,6 +473,11 @@ pub fn load_gateway_runtime(
                 return Ok(list);
             }
         }
+        if env_nonempty(env, env_name).is_none() {
+            // URL and API key can be saved before a root folder is chosen.
+            // An empty list allows no adds until one is selected.
+            return Ok(Vec::new());
+        }
         parse_env_roots(env, env_name)
     };
 

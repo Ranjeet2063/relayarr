@@ -208,10 +208,12 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
     const allGood = isTautulli ? matched : matchedDefault;
     const repairable = isTautulli && entries.some((e) => e.pointsAtRelayarr && !e.matches);
     const matchedEntry = entries.find((e) => e.matches);
-    const canConfigure = !servers?.error && reachable && !data.error && (isTautulli
+    const savedService = view?.services?.[svc.id];
+    const backendReady = Boolean(String(savedService?.url || "").trim() && savedService?.key?.set);
+    const canConfigure = backendReady && !servers?.error && reachable && !data.error && (isTautulli
       ? (!entries.length || repairable)
       : (!entries.length || (matched && !matchedDefault)));
-    return { svc, data, entries, isTautulli, matched, matchedDefault, allGood, repairable, matchedEntry, canConfigure };
+    return { svc, data, entries, isTautulli, matched, matchedDefault, allGood, repairable, matchedEntry, canConfigure, backendReady };
   });
 
   const connectedCount = rowStates.filter((r) => r.allGood).length;
@@ -328,7 +330,7 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
             </div>
           ) : (
             <div className="divide-y overflow-hidden rounded-lg border">
-              {rowStates.map(({ svc, data, entries, isTautulli, matched, matchedDefault, allGood, repairable, matchedEntry, canConfigure }) => {
+              {rowStates.map(({ svc, data, entries, isTautulli, matched, matchedDefault, allGood, repairable, matchedEntry, canConfigure, backendReady }) => {
                 const proxyUrl = proxyBase ? `${proxyBase}${svc.mount}` : "";
                 const keyService = sharedSet ? "shared" : svc.id;
                 const shownKey = revealed[svc.id] || "";
@@ -336,7 +338,12 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
                 const urlCopyId = `url:${svc.id}`;
                 const keyCopyId = `key:${svc.id}`;
 
-                const statusPill = !reachable ? null : data.error ? (
+                const statusPill = !backendReady ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                    <span className="size-1.5 rounded-full bg-muted-foreground/60" />
+                    Not set
+                  </span>
+                ) : !reachable ? null : data.error ? (
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-[11px] font-medium text-destructive">
                     <span className="size-1.5 rounded-full bg-destructive" />
                     Check failed
@@ -376,7 +383,9 @@ export function SeerrSection({ view, onSaved }: { view: any; onSaved: () => void
                             {statusPill}
                           </div>
                           <p className="truncate text-xs text-muted-foreground">
-                            {data.error ? (
+                            {!backendReady ? (
+                              <span>Add the {svc.label} URL and API key before auto-configure.</span>
+                            ) : data.error ? (
                               <span className="text-destructive">{data.error}</span>
                             ) : allGood ? (
                               <>

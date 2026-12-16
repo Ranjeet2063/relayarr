@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.6
+
+- **Saved service settings stay on screen.** A Radarr, Sonarr, or Tautulli URL and API key remain after save, including before a root folder is selected. The key field still clears the typed secret and shows that a key is saved.
+- **Seerr auto-configure waits for backends.** Radarr, Sonarr, and Tautulli that have no URL and API key are marked “Not set” and are not enrolled.
+
 ## v0.2.5
 
 - **No Seerr service URL.** Auto-configure uses the Application URL. When admin and Seerr listen on different ports, it keeps that hostname and uses the data port (`RELAY_PORT`, default `8787`). The separate field and the “set the Seerr service URL” warning are gone.

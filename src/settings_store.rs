@@ -941,12 +941,14 @@ impl SettingsStore {
             let eff_url = eff
                 .and_then(|e| e.get(url_field))
                 .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
                 .unwrap_or(saved_url);
             let saved_key = saved.get(key_field).and_then(|v| v.as_str()).unwrap_or("");
             let eff_key = eff
                 .and_then(|e| e.get(key_field))
                 .and_then(|v| v.as_str())
-                .unwrap_or("");
+                .filter(|s| !s.is_empty())
+                .unwrap_or(saved_key);
             let mut entry = Map::new();
             entry.insert(url_field.to_string(), Value::String(eff_url.to_string()));
             entry.insert("url_override".to_string(), Value::Bool(!saved_url.is_empty()));

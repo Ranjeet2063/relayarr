@@ -3581,6 +3581,28 @@ async fn ep_seerr_auto_configure(
     let mut results = Map::new();
 
     for svc in &services {
+        let backend_ready = match *svc {
+            "radarr" => rt.radarr.is_some(),
+            "sonarr" => rt.sonarr.is_some(),
+            "tautulli" => rt.tautulli.is_some(),
+            _ => false,
+        };
+        if !backend_ready {
+            let label = match *svc {
+                "radarr" => "Radarr",
+                "sonarr" => "Sonarr",
+                "tautulli" => "Tautulli",
+                _ => svc,
+            };
+            results.insert(
+                (*svc).to_string(),
+                json!({
+                    "action": "not_configured",
+                    "detail": format!("Set the {label} URL and API key first"),
+                }),
+            );
+            continue;
+        }
         let target = match seerr_target(rt, &headers, &uri, svc) {
             Ok(t) => t,
             Err(msg) => return json_err(StatusCode::CONFLICT, &msg),

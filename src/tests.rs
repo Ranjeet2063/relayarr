@@ -1408,3 +1408,65 @@ async fn test_split_listeners_isolate_planes() {
     assert_eq!(body["target"]["radarr"]["useSsl"], json!(true));
     assert_eq!(body["target"]["radarr"]["urlBase"], json!("/radarr"));
 }
+
+#[tokio::test]
+async fn test_radarr_save_without_roots_stays_visible() {
+    let dir = TempDir::new().unwrap();
+    let (env, admin_key) = admin_only_env(&dir, None);
+    let state = Arc::new(GatewayState::new(env).expect("admin gateway"));
+    let app = build_admin_router(Arc::clone(&state));
+
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri("/admin/api/settings")
+                .header("X-Relayarr-Admin-Key", &admin_key)
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"services":{"radarr":{"url":"http://127.0.0.1:7878/api/v3","backend_key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},"seerr":{"url":"https://seerr.example.com","api_key":"seerr-admin-key-ok"}}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK, "{}", read_json(resp).await);
+    let active = state.current();
+    let radarr = active.runtime.radarr.as_ref().expect("radarr stays configured");
+    assert!(radarr.allowed_root_folders.is_empty());
+
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/admin/api/settings")
+                .header("X-Relayarr-Admin-Key", &admin_key)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let body = read_json(resp).await;
+    assert_eq!(
+        body["services"]["radarr"]["url"],
+        json!("http://127.0.0.1:7878/api/v3")
+    );
+    assert_eq!(body["services"]["radarr"]["key"]["set"], json!(true));
+
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/admin/api/seerr/auto-configure")
+                .header("X-Relayarr-Admin-Key", &admin_key)
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"services":["sonarr","tautulli"]}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let body = read_json(resp).await;
+    assert_eq!(body["results"]["sonarr"]["action"], json!("not_configured"));
+    assert_eq!(body["results"]["tautulli"]["action"], json!("not_configured"));
+}

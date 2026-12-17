@@ -358,7 +358,7 @@ fn test_radarr_lookup_supplies_imdb_and_tmdb_scores() {
     assert_eq!(ctx["collection_id"], json!(424));
     assert_eq!(ctx["director"], json!(["David Fincher"]));
     assert_eq!(ctx["cast"], json!(["Brad Pitt"]));
-    assert_eq!(ctx["release_age_days"].as_i64().unwrap() > 180, true);
+    assert!(ctx["release_age_days"].as_i64().unwrap() > 180);
 
     let missing = movie_lookup_to_metadata(&json!({
         "tmdbId": 1,

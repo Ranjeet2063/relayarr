@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.10
+
+- **Root-folder setup.** Warn when Radarr or Sonarr has no allowed root folder selected, and prevent saving an empty selection after folders load. Connection testing remains available when usable credentials are present. Healthy setup cards keep the green check without redundant “Connected” or “Default at …” text.
+- **Listener ports and Compose defaults.** Seerr data now defaults to port `8791`; admin UI and MCP remain on `8790`. The Compose anchor is removed and both ports publish on all host interfaces by default, with notes for localhost and container reverse-proxy setups.
+
 ## v0.2.9
 
 - **Seerr movie requests.** Translate Seerr's `searchNow` option into Radarr's `addOptions.searchForMovie`, so movie requests pass Relayarr validation and preserve Seerr's search choice.

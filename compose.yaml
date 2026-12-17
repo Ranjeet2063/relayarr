@@ -19,7 +19,7 @@
 # with Relayarr, or at any other private URL.
 #
 # Image: `latest` tracks the current release. Pin a tag or digest with
-# RELAYARR_IMAGE=ghcr.io/yodie98/relayarr:0.2.9
+# RELAYARR_IMAGE=ghcr.io/yodie98/relayarr:0.2.10
 
 services:
   relayarr:

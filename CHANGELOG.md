@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.9
+
+- **Seerr movie requests.** Translate Seerr's `searchNow` option into Radarr's `addOptions.searchForMovie`, so movie requests pass Relayarr validation and preserve Seerr's search choice.
+- **Clippy.** Fix a boolean assertion lint that blocked CI.
+
 ## v0.2.8
 
 - **Service URLs.** Radarr, Sonarr, and Tautulli show a hostname and an IP example. A host or IP without `/api/v3` or `/api/v2` gets that path on save and on Test connection.

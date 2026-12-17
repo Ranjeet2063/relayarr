@@ -75,6 +75,26 @@ fn json_err(status: StatusCode, msg: &str) -> Response {
     (status, Json(json!({ "error": msg }))).into_response()
 }
 
+/// Seerr's Radarr client expresses its search toggle as `searchNow`, while the
+/// Radarr API expects `addOptions.searchForMovie`. Normalize that one field
+/// before applying the normal strict request validation.
+fn normalize_seerr_search_now(body: &mut Value) -> bool {
+    let Some(object) = body.as_object_mut() else {
+        return false;
+    };
+    let Some(search_now) = object.remove("searchNow") else {
+        return true;
+    };
+    if object.contains_key("addOptions") {
+        return false;
+    }
+    let Some(search_now) = search_now.as_bool() else {
+        return false;
+    };
+    object.insert("addOptions".into(), json!({ "searchForMovie": search_now }));
+    true
+}
+
 fn parent_posix(path: &str) -> String {
     match path.rsplit_once('/') {
         Some(("", _)) => "/".to_string(),
@@ -374,9 +394,13 @@ impl RadarrAdapter {
             return json_err(StatusCode::PAYLOAD_TOO_LARGE, "Request rejected");
         }
 
-        let Ok(body_val) = parse_json_strict(&body_bytes) else {
+        let Ok(mut body_val) = parse_json_strict(&body_bytes) else {
             return json_err(StatusCode::BAD_REQUEST, "Request rejected");
         };
+        if method == Method::POST && route == "movie" && !normalize_seerr_search_now(&mut body_val)
+        {
+            return json_err(StatusCode::BAD_REQUEST, "Request rejected");
+        }
         let Some(body_obj) = body_val.as_object() else {
             return json_err(StatusCode::BAD_REQUEST, "Request rejected");
         };
@@ -1425,5 +1449,39 @@ impl RadarrAdapter {
             .header(http::header::CONTENT_TYPE, "application/json")
             .body(axum::body::Body::from(raw))
             .unwrap()
+    }
+}
+
+#[cfg(test)]
+mod seerr_compat_tests {
+    use super::normalize_seerr_search_now;
+    use serde_json::json;
+
+    #[test]
+    fn normalizes_seerr_search_now_to_radarr_add_options() {
+        let mut body = json!({ "searchNow": true, "tmdbId": 26539 });
+        assert!(normalize_seerr_search_now(&mut body));
+        assert_eq!(body["addOptions"]["searchForMovie"], json!(true));
+        assert!(body.get("searchNow").is_none());
+
+        let mut no_search = json!({ "searchNow": false });
+        assert!(normalize_seerr_search_now(&mut no_search));
+        assert_eq!(no_search["addOptions"]["searchForMovie"], json!(false));
+    }
+
+    #[test]
+    fn keeps_native_radarr_add_options_and_rejects_ambiguous_search_flags() {
+        let mut native = json!({ "addOptions": { "searchForMovie": true } });
+        assert!(normalize_seerr_search_now(&mut native));
+        assert_eq!(native["addOptions"]["searchForMovie"], json!(true));
+
+        let mut conflicting = json!({
+            "searchNow": true,
+            "addOptions": { "searchForMovie": false }
+        });
+        assert!(!normalize_seerr_search_now(&mut conflicting));
+
+        let mut invalid = json!({ "searchNow": "yes" });
+        assert!(!normalize_seerr_search_now(&mut invalid));
     }
 }

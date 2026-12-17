@@ -852,7 +852,7 @@ fn listeners_are_split(env: &HashMap<String, String>) -> bool {
         .get("RELAY_PORT")
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
-        .unwrap_or("8787");
+        .unwrap_or("8791");
     match env
         .get("RELAY_ADMIN_PORT")
         .map(|s| s.trim())

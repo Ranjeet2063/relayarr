@@ -3301,7 +3301,7 @@ fn relay_data_port(rt: &GatewayRuntime) -> u16 {
         .filter(|s| !s.is_empty())
         .and_then(|s| s.parse().ok())
         .filter(|p: &u16| (1..=65535).contains(p))
-        .unwrap_or(8787)
+        .unwrap_or(8791)
 }
 
 /// Host Seerr should call. Uses the Application URL when set, otherwise the
@@ -4171,7 +4171,7 @@ fn admin_loopback(rt: &GatewayRuntime) -> String {
             .get("RELAY_PORT")
             .map(|s| s.trim())
             .filter(|s| !s.is_empty())
-            .unwrap_or("8787")
+            .unwrap_or("8791")
     };
     let host = if rt.listeners_split {
         rt.env
@@ -4330,7 +4330,7 @@ mod seerr_enrollment_tests {
     fn target() -> SeerrTarget {
         SeerrTarget {
             hostname: "relayarr.example.com".into(),
-            port: 8787,
+            port: 8791,
             use_ssl: true,
             url_base: "/radarr".into(),
             api_key: "caller-key".into(),
@@ -4353,7 +4353,7 @@ mod seerr_enrollment_tests {
 
         let not_default = json!([{
             "hostname": "relayarr.example.com",
-            "port": 8787,
+            "port": 8791,
             "useSsl": true,
             "baseUrl": "/radarr",
             "apiKey": "caller-key",
@@ -4365,7 +4365,7 @@ mod seerr_enrollment_tests {
 
         let good = json!([{
             "hostname": "relayarr.example.com",
-            "port": 8787,
+            "port": 8791,
             "useSsl": true,
             "baseUrl": "/radarr",
             "apiKey": "caller-key",
@@ -4373,7 +4373,7 @@ mod seerr_enrollment_tests {
         }]);
         let (ok, detail) = describe_seerr_enrollment("radarr", good.as_array().unwrap(), &target());
         assert!(ok, "{detail}");
-        assert_eq!(detail, "Default at relayarr.example.com:8787/radarr");
+        assert_eq!(detail, "Default at relayarr.example.com:8791/radarr");
 
         let (ok, detail) = describe_seerr_enrollment("radarr", &[], &target());
         assert!(!ok);

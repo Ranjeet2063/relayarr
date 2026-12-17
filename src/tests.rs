@@ -795,7 +795,7 @@ async fn test_end_to_end_gateway_admin_adapters_and_mcp() {
             Request::builder()
                 .method(Method::GET)
                 .uri("/admin/api/settings")
-                .header("Host", "192.168.1.50:8787")
+                .header("Host", "192.168.1.50:8791")
                 .header("X-Relayarr-Admin-Key", &admin_key)
                 .body(Body::empty())
                 .unwrap(),
@@ -804,8 +804,8 @@ async fn test_end_to_end_gateway_admin_adapters_and_mcp() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let set_http: Value = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
-    assert_eq!(set_http["app"]["detected_url"], json!("http://192.168.1.50:8787"));
-    assert_eq!(set_http["app"]["effective_url"], json!("http://192.168.1.50:8787"));
+    assert_eq!(set_http["app"]["detected_url"], json!("http://192.168.1.50:8791"));
+    assert_eq!(set_http["app"]["effective_url"], json!("http://192.168.1.50:8791"));
 
     let resp = app
         .clone()
@@ -1296,7 +1296,7 @@ fn admin_only_env(dir: &TempDir, admin_port: Option<&str>) -> (HashMap<String, S
         "RELAYARR_ADMIN_KEY_FILE".into(),
         write_secret(dir, "admin", &admin_key),
     );
-    env.insert("RELAY_PORT".into(), "8787".into());
+    env.insert("RELAY_PORT".into(), "8791".into());
     if let Some(port) = admin_port {
         env.insert("RELAY_ADMIN_PORT".into(), port.to_string());
     }
@@ -1320,9 +1320,9 @@ fn test_parse_listeners_admin_port() {
     let mut env = HashMap::new();
     let plan = super::parse_listeners(&env).unwrap();
     assert!(plan.admin.is_none());
-    assert_eq!(plan.data.port(), 8787);
+    assert_eq!(plan.data.port(), 8791);
 
-    env.insert("RELAY_ADMIN_PORT".into(), "8787".into());
+    env.insert("RELAY_ADMIN_PORT".into(), "8791".into());
     assert!(super::parse_listeners(&env).unwrap().admin.is_none());
 
     env.insert("RELAY_ADMIN_PORT".into(), "".into());
@@ -1332,7 +1332,7 @@ fn test_parse_listeners_admin_port() {
     let plan = super::parse_listeners(&env).unwrap();
     assert_eq!(plan.admin.unwrap().port(), 8790);
     assert_eq!(plan.admin.unwrap().ip().to_string(), "127.0.0.1");
-    assert_eq!(plan.data.port(), 8787);
+    assert_eq!(plan.data.port(), 8791);
 
     env.insert("RELAY_ADMIN_BIND".into(), "0.0.0.0".into());
     let plan = super::parse_listeners(&env).unwrap();
@@ -1346,7 +1346,7 @@ fn test_parse_listeners_admin_port() {
 #[tokio::test]
 async fn test_admin_port_equal_to_data_port_stays_combined() {
     let dir = TempDir::new().unwrap();
-    let (env, _) = admin_only_env(&dir, Some("8787"));
+    let (env, _) = admin_only_env(&dir, Some("8791"));
     let state = GatewayState::new(env).expect("equal ports");
     assert!(!state.current().runtime.listeners_split);
 }
@@ -1456,7 +1456,7 @@ async fn test_split_listeners_isolate_planes() {
     let body = read_json(resp).await;
     assert!(body["error"].is_null(), "{body}");
     assert_eq!(body["target"]["radarr"]["hostname"], json!("relayarr.example.com"));
-    assert_eq!(body["target"]["radarr"]["port"], json!(8787));
+    assert_eq!(body["target"]["radarr"]["port"], json!(8791));
     assert_eq!(body["target"]["radarr"]["useSsl"], json!(false));
     assert_eq!(body["target"]["radarr"]["urlBase"], json!("/radarr"));
     assert_eq!(body["target"]["sonarr"]["urlBase"], json!("/sonarr"));
@@ -1493,7 +1493,7 @@ async fn test_split_listeners_isolate_planes() {
     let body = read_json(resp).await;
     assert!(body["error"].is_null(), "{body}");
     assert_eq!(body["target"]["radarr"]["hostname"], json!("relay.example.com"));
-    assert_eq!(body["target"]["radarr"]["port"], json!(8787));
+    assert_eq!(body["target"]["radarr"]["port"], json!(8791));
     assert_eq!(body["target"]["radarr"]["useSsl"], json!(true));
     assert_eq!(body["target"]["radarr"]["urlBase"], json!("/radarr"));
 }

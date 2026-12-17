@@ -46,7 +46,7 @@
 
 ## Network & Isolation Architecture
 
-**Keep Seerr isolated from your `*arr` host.** The recommended layout is to run **Seerr on its own separate VM, host, or DMZ VLAN** with zero direct access to your internal media network, and run **Relayarr on your internal `*arr` host (or internal VLAN)**. Seerr only talks across your firewall to Relayarr's data port (`http://<relayarr-ip>:8787`) — or through a reverse proxy (`https://relayarr.yourdomain.com`) as the cherry on top for TLS, path filtering, and OIDC SSO. The admin UI listens on `:8790`, which stays closed to the Seerr host.
+**Keep Seerr isolated from your `*arr` host.** The recommended layout is to run **Seerr on its own separate VM, host, or DMZ VLAN** with zero direct access to your internal media network, and run **Relayarr on your internal `*arr` host (or internal VLAN)**. Seerr only talks across your firewall to Relayarr's data port (`http://<relayarr-ip>:8791`) — or through a reverse proxy (`https://relayarr.yourdomain.com`) for TLS, path filtering, and OIDC SSO. The admin UI listens on `:8790`, which stays closed to the Seerr host.
 
 > **Never put Seerr on the same Docker network as Radarr, Sonarr, or Tautulli.** If you run everything on a single Docker host, place Seerr on its own isolated bridge network (`seerr_dmz`) and your `*arr` apps on a separate internal bridge (`arr_internal`), with **only Relayarr** bridging the two.
 
@@ -57,12 +57,12 @@ flowchart LR
     end
 
     subgraph FW["Firewall (Reverse Proxy Optional)"]
-        RP["Relayarr IP :8787<br/>or Reverse Proxy :443<br/>Seerr IP allowlist only"]
+        RP["Relayarr IP :8791<br/>or Reverse Proxy :443<br/>Seerr IP allowlist only"]
         S -->|"Caller key<br/>/radarr /sonarr /tautulli"| RP
     end
 
     subgraph GW["Relayarr Boundary (Internal Host)"]
-        R["Relayarr Gateway<br/>Data :8787 · Admin :8790<br/>Strict Seerr API Allowlist<br/>Root-Folder Pinning<br/>Quality Upgrade Rules<br/>Audit Log and Block Alerts"]
+        R["Relayarr Gateway<br/>Data :8791 · Admin :8790<br/>Strict Seerr API Allowlist<br/>Root-Folder Pinning<br/>Quality Upgrade Rules<br/>Audit Log and Block Alerts"]
         A["Admin UI :8790/admin/ui/<br/>MCP :8790/mcp when enabled<br/>LAN, VPN, or OIDC SSO"]
         RP --> R
         A --> R
@@ -86,16 +86,16 @@ flowchart LR
 
 | Port | Service | Exposure | Purpose |
 | :--- | :--- | :--- | :--- |
-| **`8787/tcp`** | `relayarr` data plane | `127.0.0.1:8787` in [`compose.yaml`](compose.yaml). See below to publish it on the LAN or leave it for a reverse proxy. | Seerr proxy routes (`/radarr/*`, `/sonarr/*`, `/tautulli/*`). Everything else, including `/healthz` and `/admin`, returns 404. |
-| **`8790/tcp`** | `relayarr` admin plane | `127.0.0.1:8790`. Never the Seerr DMZ. | `/`, `/admin/ui/`, and `/admin/api/*`. `POST /mcp` is on this same port after **Settings → Admin → API** enables it. |
+| **`8791/tcp`** | `relayarr` data plane | `8791:8791` in [`compose.yaml`](compose.yaml), published on all host interfaces. Restrict it with your firewall or bind it to localhost for a host reverse proxy. | Seerr proxy routes (`/radarr/*`, `/sonarr/*`, `/tautulli/*`). Everything else, including `/healthz` and `/admin`, returns 404. |
+| **`8790/tcp`** | `relayarr` admin plane | `8790:8790`, published on all host interfaces. Restrict it to your admin LAN/VPN with your firewall or bind it to localhost for a host reverse proxy. | `/`, `/admin/ui/`, and `/admin/api/*`. `POST /mcp` is on this same port after **Settings → Admin → API** enables it. |
 
 ### How other machines reach it
 
-[`compose.yaml`](compose.yaml) starts Relayarr. Inside the container the gateway listens on `8787` and `8790`. MCP, when enabled, is `POST /mcp` on `8790`. The file publishes both ports on `127.0.0.1` only. Pick one of these:
+[`compose.yaml`](compose.yaml) starts Relayarr with the data listener on `8791` and the admin/MCP listener on `8790`. MCP, when enabled, is `POST /mcp` on `8790`. By default Compose publishes both ports on all host interfaces, so firewall access to `8790` to your admin LAN/VPN and `8791` to Seerr.
 
-1. **Ports on the host, no reverse proxy.** `docker compose up -d` is enough for a browser on the Docker host: `http://127.0.0.1:8790/admin/ui/`. To open the ports on the LAN, change `127.0.0.1:8787:8787` to `8787:8787`, and the same for `8790`. The host then accepts connections on its LAN address. Allow Seerr to `8787` only.
-2. **One host port, reverse proxy on that machine.** Keep the `127.0.0.1` lines. Run Traefik, Caddy, Nginx Proxy Manager, or SWAG on the host so it can dial `127.0.0.1`. The proxy listens on `443`. Send `/radarr`, `/sonarr`, and `/tautulli` to `127.0.0.1:8787`. Send `/admin` and `/mcp` to `127.0.0.1:8790`.
-3. **Reverse proxy on the Docker network.** Delete the `ports:` blocks so Relayarr claims no host port. Put the proxy and Relayarr on the same Docker network. The proxy dials `http://relayarr:8787` and `http://relayarr:8790`, and the proxy owns `443` (or `8787`, if Seerr needs a separate port). Use this when the proxy already listens on `8787` or `8790`: a listener on every interface also occupies `127.0.0.1`.
+1. **Direct LAN access.** The defaults allow Seerr to use `http://<relayarr-host>:8791` and an admin browser to use `http://<relayarr-host>:8790/admin/ui/`. Firewall `8791` to Seerr and `8790` to your admin devices.
+2. **Reverse proxy on the Docker host.** Change the Compose mappings to `127.0.0.1:8791:8791` and `127.0.0.1:8790:8790`. The proxy can then send `/radarr`, `/sonarr`, and `/tautulli` to `127.0.0.1:8791`, and `/admin` and `/mcp` to `127.0.0.1:8790`.
+3. **Reverse proxy in another container.** Delete the `ports:` block and put the proxy and Relayarr on the same Docker network. The proxy dials `http://relayarr:8791` and `http://relayarr:8790` and publishes HTTPS itself. If Komodo or another manager uses custom ports, set `RELAY_PORT` and `RELAY_ADMIN_PORT`; Compose maps the matching host and container ports.
 
 ### Recommended Firewall Rules (Default-Deny DMZ)
 
@@ -105,7 +105,7 @@ Apply these rules **in order** (specific allows above the final default-deny):
 
 | # | Source | Destination | Port / Path | Action | Why |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **1** | **Seerr DMZ / VLAN** | **Relayarr** *(or reverse proxy)* | `8787/tcp` *(or `443/tcp` → `/radarr/*`, `/sonarr/*`, `/tautulli/*`)* | **Allow** | Only `*arr`/Tautulli path Seerr is permitted to reach. |
+| **1** | **Seerr DMZ / VLAN** | **Relayarr** *(or reverse proxy)* | `8791/tcp` *(or `443/tcp` → `/radarr/*`, `/sonarr/*`, `/tautulli/*`)* | **Allow** | Only `*arr`/Tautulli path Seerr is permitted to reach. |
 | **2** | **Seerr DMZ / VLAN** | **Media Server** *(if local)* | `32400/tcp` *(Plex)* or `8096/tcp` *(Jellyfin/Emby)* | **Allow** | Required by Seerr for library sync & auth (pinpoint single host + port only). |
 | **3** | **Seerr DMZ / VLAN** | **Local DNS resolver** | `53/udp+tcp` | **Allow** | Name resolution for TMDB/TVDB/Plex.tv/Relayarr. |
 | **4** | **Seerr DMZ / VLAN** | **Relayarr admin** | `8790/tcp`, and `/admin/*` or `/mcp` on a reverse proxy | **Deny** | Seerr is allowed to the data port only. The admin UI and MCP share a different socket, so that allow cannot reach them. |
@@ -116,7 +116,7 @@ Apply these rules **in order** (specific allows above the final default-deny):
 
 > **Don't forget Plex (or Jellyfin/Emby) media permissions:** Plex doesn't offer scoped API keys — Seerr stores your server owner `X-Plex-Token` to scan libraries and sync users. Turning off **"Allow media deletion"** in Plex Settings → Library is good defense-in-depth, **but an admin token can flip it back on via `PUT /:/prefs?allowMediaDeletion=1`**. The real kernel-enforced safeguard is to **mount your media library read-only (`:ro`) into Plex** (Docker `:ro` bind mount or read-only NFS/SMB share) so Plex physically cannot delete files on disk even if its token is abused. *(Plex only needs write access to `/config` and `/transcode`; put DVR recordings on a separate writable mount if used.)*
 
-> **Direct IPs work — HTTPS is the cherry on top:** Relayarr accepts plaintext `http://` for loopback, RFC1918 private LANs (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), CGNAT/Tailscale (`100.64.0.0/10`), IPv6 ULA (`fc00::/7`), single-label Docker service names (`http://sonarr:8989/api/v3`), and private DNS suffixes (`.local`, `.internal`, `.lan`, `.home`, `.home.arpa`, `.ts.net`) — as well as `https://` for any host. For plaintext DNS names, Relayarr resolves the name during startup/config reload, rejects non-private answers, and pins the client to the validated addresses. Use HTTPS where DNS or the network is not trusted; a private DNS name alone does not protect traffic from an on-path observer. Put TLS on your reverse proxy in front of `8787` and `8790`.
+> **Direct IPs work — HTTPS is the cherry on top:** Relayarr accepts plaintext `http://` for loopback, RFC1918 private LANs (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), CGNAT/Tailscale (`100.64.0.0/10`), IPv6 ULA (`fc00::/7`), single-label Docker service names (`http://sonarr:8989/api/v3`), and private DNS suffixes (`.local`, `.internal`, `.lan`, `.home`, `.home.arpa`, `.ts.net`) — as well as `https://` for any host. For plaintext DNS names, Relayarr resolves the name during startup/config reload, rejects non-private answers, and pins the client to the validated addresses. Use HTTPS where DNS or the network is not trusted; a private DNS name alone does not protect traffic from an on-path observer. Put TLS on your reverse proxy in front of `8791` and `8790`.
 
 ---
 
@@ -170,8 +170,8 @@ docker compose up -d
 1. Open **`http://127.0.0.1:8790/admin/ui/`** on the Docker host (or your reverse-proxy HTTPS URL).
 2. On the **first-run setup screen**, create your admin password — Relayarr automatically generates and saves a 48-character caller key for Seerr behind the scenes.
 3. Go to **Settings → Services** and configure **Radarr**, **Sonarr**, and *(optionally)* **Tautulli**. On a shared Docker network use `http://radarr:7878/api/v3`, `http://sonarr:8989/api/v3`, and `http://tautulli:8181/api/v2`. A private IP or HTTPS URL works too. Choose your allowed root folders and save. Movie scores and ids come from Radarr. Series ids and the one series rating come from Sonarr. All changes hot-reload live without restarting.
-4. Go to **Settings → Services → Seerr**, enter your Seerr URL & API key, and click **Auto-configure** (or copy the generated proxy URLs and caller key into Seerr manually). Give Seerr the data port (`:8787`), not `:8790`.
-5. Lock down Seerr with a **default-deny local LAN firewall policy** (block all RFC1918 traffic from Seerr, allowing only Relayarr `:8787`/`:443`, your media server port if local, and DNS). Deny `:8790`.
+4. Go to **Settings → Services → Seerr**, enter your Seerr URL & API key, and click **Auto-configure** (or copy the generated proxy URLs and caller key into Seerr manually). Give Seerr the data port (`:8791`), not `:8790`.
+5. Lock down Seerr with a **default-deny local LAN firewall policy** (block all RFC1918 traffic from Seerr, allowing only Relayarr `:8791`/`:443`, your media server port if local, and DNS). Deny `:8790`.
 6. *(Optional)* Create upgrade rules under **Upgrade rules** (or start from `Top IMDb`, `Top TMDB`, `Rotten Tomatoes`, `Metacritic`, `Top Trakt`, `New Releases`, `Top rated`, or `New Series`) — changes apply live with zero restarts.
 7. *(Optional)* Configure **Settings → Admin → Auth & OIDC** for OIDC SSO and add **Discord / Ntfy / Webhook / SMTP** alerts under **Settings → Notifications**. File-backed secrets (`RELAYARR_ADMIN_KEY_FILE` and the other `*_FILE` variables) are optional mounts on this same file. Turn on MCP under **Settings → Admin → API**. It listens at **`/mcp` on the admin port** (`http://127.0.0.1:8790/mcp`).
 
@@ -209,7 +209,7 @@ Follow https://raw.githubusercontent.com/yodie98/relayarr/main/docs/ai-setup-pro
 | `RELAYARR_STATE_DIR` | Default `/var/lib/relayarr` | Persistent data directory (`uid 10001`). Auto-detects fresh boot and launches the browser first-run setup screen when no auth is configured. |
 | `RELAYARR_ADMIN_PASSWORD` / `RELAYARR_ADMIN_PASSWORD_HASH` | Optional | Pre-seed the admin password (otherwise created in the browser on first boot). |
 | `RELAYARR_SEERR_KEY` / `RELAYARR_SEERR_KEY_FILE` | Optional | Pre-seed the 32+ char shared Seerr caller key (otherwise auto-generated on first boot). |
-| `RELAY_BIND` / `RELAY_PORT` | No | Data-plane bind host and port (default `127.0.0.1` / `8787`; set `RELAY_BIND=0.0.0.0` inside Docker). |
+| `RELAY_BIND` / `RELAY_PORT` | No | Data-plane bind host and port (application default `127.0.0.1` / `8791`; Compose sets `0.0.0.0` / `8791` for container access). |
 | `RELAY_ADMIN_BIND` / `RELAY_ADMIN_PORT` | No | Admin listener for `/`, `/admin`, and `/admin/api`. [`compose.yaml`](compose.yaml) sets `RELAY_ADMIN_PORT=8790`. Unset, empty, or equal to `RELAY_PORT` keeps a single listener. `RELAY_ADMIN_BIND` defaults to `RELAY_BIND`. |
 | `RELAYARR_ADMIN_KEY` / `RELAYARR_ADMIN_KEY_FILE` | Optional | Full admin credential. A key file must be absolute, not a symlink, mode `0600`, owned by the process user, and a single link. |
 | `RELAYARR_ADMIN_SECRET_FILE` | Optional | Session-secret file with the same constraints. When unset, the session secret is derived from the admin key or password hash. |

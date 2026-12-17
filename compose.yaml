@@ -1,17 +1,17 @@
 # Relayarr.
 #   docker compose up -d
 #
-# Admin UI:  http://127.0.0.1:8790/admin/ui/
-# Seerr:     http://127.0.0.1:8787  (/radarr, /sonarr, /tautulli)
-# MCP:       http://127.0.0.1:8790/mcp  (same port as the admin UI; off until
+# Admin UI:  http://<host>:8790/admin/ui/
+# Seerr:     http://<host>:8791  (/radarr, /sonarr, /tautulli)
+# MCP:       http://<host>:8790/mcp  (same port as the admin UI; off until
 #            Settings → Admin → API turns it on)
 #
-# These ports are bound to 127.0.0.1, so only this machine can open them.
-#   LAN access: drop the 127.0.0.1: prefix (8787:8787, 8790:8790).
-#   Reverse proxy on this host: keep 127.0.0.1 and point the proxy at it.
-#     The proxy owns 443. Data → :8787. Admin UI and /mcp → :8790.
-#   Reverse proxy in another container: delete the ports: blocks and dial
-#     http://relayarr:8787 and http://relayarr:8790.
+# Ports are published on all host interfaces for a LinuxServer.io-style
+# out-of-the-box experience. Restrict access with your host firewall, or
+# bind to localhost by changing the mappings to 127.0.0.1:8791:8791 and
+# 127.0.0.1:8790:8790 when a reverse proxy on this host connects to Relayarr.
+# A proxy in another container can share a Docker network and dial
+# http://relayarr:8791 and http://relayarr:8790; remove ports: in that setup.
 #
 # In the admin UI, point Radarr, Sonarr, and Tautulli at
 # http://radarr:7878/api/v3, http://sonarr:8989/api/v3, and
@@ -21,28 +21,25 @@
 # Image: `latest` tracks the current release. Pin a tag or digest with
 # RELAYARR_IMAGE=ghcr.io/yodie98/relayarr:0.2.9
 
-x-relayarr: &relayarr
-  image: ${RELAYARR_IMAGE:-ghcr.io/yodie98/relayarr:latest}
-  user: "10001:10001"
-  read_only: true
-  cap_drop: [ALL]
-  security_opt: ["no-new-privileges:true"]
-  pids_limit: 64
-  restart: unless-stopped
-  tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
-
 services:
   relayarr:
-    <<: *relayarr
+    image: ${RELAYARR_IMAGE:-ghcr.io/yodie98/relayarr:latest}
     container_name: relayarr
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    restart: unless-stopped
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
     mem_limit: 256m
     ports:
-      - "127.0.0.1:8787:8787"
-      - "127.0.0.1:8790:8790"
+      - "${RELAY_PORT:-8791}:${RELAY_PORT:-8791}"
+      - "${RELAY_ADMIN_PORT:-8790}:${RELAY_ADMIN_PORT:-8790}"
     environment:
       RELAY_BIND: "0.0.0.0"
-      RELAY_PORT: "8787"
-      RELAY_ADMIN_PORT: "8790"
+      RELAY_PORT: "${RELAY_PORT:-8791}"
+      RELAY_ADMIN_PORT: "${RELAY_ADMIN_PORT:-8790}"
       RELAYARR_STATE_DIR: /var/lib/relayarr
       RELAYARR_TRUST_PROXY: ${RELAYARR_TRUST_PROXY:-false}
     volumes:

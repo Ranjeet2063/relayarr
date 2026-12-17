@@ -70,7 +70,7 @@ fn parse_listeners(env: &HashMap<String, String>) -> Result<ListenPlan, String> 
         env.get("RELAY_PORT")
             .map(|s| s.trim())
             .filter(|s| !s.is_empty())
-            .unwrap_or("8787"),
+            .unwrap_or("8791"),
         "RELAY_PORT",
     )?;
     let data = SocketAddr::new(parse_ip(host, "RELAY_BIND")?, port);
@@ -104,7 +104,7 @@ async fn watch_shutdown(mut rx: tokio::sync::watch::Receiver<bool>) {
 }
 
 fn run_healthcheck() -> ExitCode {
-    let port = std::env::var("RELAY_PORT").unwrap_or_else(|_| "8787".to_string());
+    let port = std::env::var("RELAY_PORT").unwrap_or_else(|_| "8791".to_string());
     run_tcp_check(&format!("127.0.0.1:{port}"))
 }
 

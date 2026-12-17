@@ -41,7 +41,7 @@ function enrollmentBase(view: any): string {
     u.search = "";
     u.hash = "";
     if (view?.app?.listeners_split) {
-      u.port = String(view?.app?.data_port || 8787);
+      u.port = String(view?.app?.data_port || 8791);
     }
     return u.origin;
   } catch {

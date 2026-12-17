@@ -97,8 +97,9 @@ function groupSummary(_groupId: string, checks: any[]): string {
   const failed = checks.filter((c) => !c.ok);
   if (failed.length) return failed.map((c) => `${checkLabel(c)}: ${checkDetail(c) || "Failed"}`).join(" · ");
   if (!checks.length) return "No checks reported";
-  const useful = [...new Set(checks.map(checkDetail).filter(Boolean))];
-  return useful.length ? useful.join(" · ") : "Connected";
+  const useful = [...new Set(checks.map(checkDetail).filter(Boolean))]
+    .filter((detail) => !/^(connected|default at\b|points at\b)/i.test(detail));
+  return useful.join(" · ");
 }
 
 export function SetupCheckPanel({ onJump }: { onJump?: (section: string) => void }) {
@@ -189,9 +190,10 @@ export function SetupCheckPanel({ onJump }: { onJump?: (section: string) => void
               const expanded = !!open[def.id];
               const version = groupVersion(items);
               const firstFail = items.find((c) => !c.ok);
+              const summary = groupSummary(def.id, items);
               const tip = items.length === 0
                 ? "No checks reported"
-                : firstFail ? `${checkLabel(firstFail)}: ${checkDetail(firstFail) || "Failed"}` : groupSummary(def.id, items);
+                : firstFail ? `${checkLabel(firstFail)}: ${checkDetail(firstFail) || "Failed"}` : summary || "All checks passed";
               return (
                 <div key={def.id} className="rounded-lg border">
                   <div className="flex items-center">
@@ -200,7 +202,7 @@ export function SetupCheckPanel({ onJump }: { onJump?: (section: string) => void
                       variant="ghost"
                       aria-expanded={expanded}
                       onClick={() => setOpen((o) => ({ ...o, [def.id]: !o[def.id] }))}
-                      className="h-auto min-w-0 flex-1 justify-start gap-3 px-4 py-3 whitespace-normal hover:bg-transparent"
+                      className="h-auto min-w-0 flex-1 justify-start gap-3 px-4 py-3 whitespace-normal hover:bg-transparent dark:hover:bg-transparent aria-expanded:bg-transparent"
                     >
                       {def.isBrand ? (
                         <RelayarrLogo className="size-5" />
@@ -218,9 +220,11 @@ export function SetupCheckPanel({ onJump }: { onJump?: (section: string) => void
                             </Badge>
                           )}
                         </span>
-                        <span className={cn("truncate text-xs", !ok && items.length ? "text-destructive" : "text-muted-foreground")}>
-                          {groupSummary(def.id, items)}
-                        </span>
+                        {summary && (
+                          <span className={cn("truncate text-xs", !ok && items.length ? "text-destructive" : "text-muted-foreground")}>
+                            {summary}
+                          </span>
+                        )}
                       </span>
                       <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", expanded && "rotate-180")} />
                     </Button>

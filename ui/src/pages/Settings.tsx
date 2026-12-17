@@ -170,6 +170,10 @@ function ServiceCard({ name, view, savedRoots, effectiveRoots, onSaved }: {
   }
 
   async function save() {
+    if (isArrService && foldersLoaded && selected.length === 0) {
+      toast.error(`Select at least one ${meta.title} root folder before saving.`);
+      return;
+    }
     setBusy("save");
     try {
       const nextUrl = completeServiceUrl(name, url);
@@ -190,6 +194,11 @@ function ServiceCard({ name, view, savedRoots, effectiveRoots, onSaved }: {
   }
 
   const extraSaved = selected.filter((p) => !(folders || []).some((f) => f.path === p));
+  const missingRootFolder = isArrService && foldersLoaded && selected.length === 0;
+  const savedUrl = completeServiceUrl(name, view?.[meta.urlField] || "");
+  const testUrl = completeServiceUrl(name, url || savedUrl);
+  const hasTestKey = Boolean(key.trim() || (testUrl === savedUrl && view?.key?.set));
+  const canTest = Boolean(testUrl && hasTestKey);
 
   return (
     <Card>
@@ -211,10 +220,15 @@ function ServiceCard({ name, view, savedRoots, effectiveRoots, onSaved }: {
             </Field>
             <KeyField label={meta.keyLabel} saved={view?.key} value={key} onChange={setKey} />
             <div className="flex gap-2">
-              <Button variant="outline" onClick={test} disabled={busy !== ""}>
+              <Button
+                variant="outline"
+                onClick={test}
+                disabled={busy !== "" || !canTest}
+                title={!canTest ? "Enter or save a service URL and API key to test the connection." : undefined}
+              >
                 {busy === "test" ? <Loader2 className="size-4 animate-spin" /> : <PlugZap className="size-4" />} Test connection
               </Button>
-              <Button onClick={save} disabled={busy !== ""}>
+              <Button onClick={save} disabled={busy !== "" || missingRootFolder}>
                 {busy === "save" ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save
               </Button>
             </div>
@@ -228,8 +242,14 @@ function ServiceCard({ name, view, savedRoots, effectiveRoots, onSaved }: {
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground">
-                Allowed root folders for incoming requests.
+                Allowed root folders for incoming requests. At least one must be selected for Relayarr to accept additions.
               </p>
+              {missingRootFolder && (
+                <p className="flex items-start gap-2 text-xs text-destructive" role="alert">
+                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                  Select at least one root folder. Relayarr rejects movie and series additions when none are allowed.
+                </p>
+              )}
               {foldersError && <p className="text-xs text-destructive">{foldersError}</p>}
               {folders === null ? (
                 <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Loading folders…</p>
